@@ -20,6 +20,9 @@ concurrency:
 
 jobs:
   deploy:
+    # The docs site is published from the upstream repository; forks usually
+    # have no GitHub Pages site, so the deploy would fail at configure-pages.
+    if: ${{ !github.event.repository.fork }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages
