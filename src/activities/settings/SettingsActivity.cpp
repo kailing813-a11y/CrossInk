@@ -1510,12 +1510,12 @@ void SettingsActivity::toggleCurrentSetting() {
         const char* title = tr(STR_READING_STATS);
         std::unique_ptr<BookStatsActivity> stats;
         if (GlobalReadingStats::hasSyncedStats()) {
-          stats = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title, std::string{},
-                                                       BookReadingStats{}, -1.0f, false, 0, local,
+          stats = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title, std::string{}, BookReadingStats{},
+                                                       -1.0f, false, 0, local,
                                                        GlobalReadingStats::loadAggregated(local), false);
         } else {
-          stats = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title, std::string{},
-                                                       BookReadingStats{}, -1.0f, false, 0, local, false);
+          stats = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title, std::string{}, BookReadingStats{},
+                                                       -1.0f, false, 0, local, false);
         }
         if (!stats) {
           LOG_ERR("SET", "OOM: Reading Stats activity");
