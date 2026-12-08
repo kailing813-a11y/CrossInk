@@ -175,7 +175,8 @@ enum UIIcon {
   Wifi,
   Hotspot,
   Chart,
-  BookCheck
+  BookCheck,
+  Cards  // Anki Review
 };
 
 // Default theme implementation (Classic Theme)

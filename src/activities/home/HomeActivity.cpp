@@ -257,7 +257,7 @@ void appendHomeMenuItems(HomeMenuEntries& items, bool hasOpdsServers, [[maybe_un
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
   }
   if (homeHasAnkiQueue) {
-    items.push({tr(STR_ANKI_REVIEW), Text, HomeMenuAction::AnkiReview});
+    items.push({tr(STR_ANKI_REVIEW), Cards, HomeMenuAction::AnkiReview});
   }
 
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
@@ -287,7 +287,7 @@ HomeMenuEntries buildMinimalMenuItems(bool hasOpdsServers, [[maybe_unused]] bool
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
   }
   if (homeHasAnkiQueue) {
-    items.push({tr(STR_ANKI_REVIEW), Text, HomeMenuAction::AnkiReview});
+    items.push({tr(STR_ANKI_REVIEW), Cards, HomeMenuAction::AnkiReview});
   }
 
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
