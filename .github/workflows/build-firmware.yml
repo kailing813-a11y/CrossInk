@@ -1,11 +1,11 @@
-name: Build firmware (branch)
+name: Build firmware
 
-# Builds flashable firmware for a feature branch so it can be tried on a device
-# without a local PlatformIO setup. Download the artifact for your device from
-# the run's summary page.
+# Builds flashable firmware for main and feature branches so it can be tried on
+# a device without a local PlatformIO setup. Download the artifact for your
+# device from the run's summary page.
 on:
   push:
-    branches: ["feat/**", "develop-kai"]
+    branches: ["main", "feat/**"]
   workflow_dispatch:
 
 permissions:
