@@ -24,6 +24,7 @@
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
+#include "network/AnkiSync.h"
 #include "network/ClippingsUpload.h"
 #include "network/ReadingSyncUpload.h"
 #include "network/WifiUtils.h"
@@ -285,6 +286,19 @@ void StatsUploadActivity::finishUpload() {
     LOG_INF("StatsSync", "Reviewing %u kept conflict(s)", static_cast<unsigned>(deferredBooks.size()));
     reviewNext();
     return;
+  }
+  // Anki review queue (anki-bridge) rides along with the multi-book clipping
+  // syncs, after the clippings it turns into cards have reached the server.
+  const bool ankiScope = scope == Scope::Library || scope == Scope::Folder || scope == Scope::Clippings;
+  if (ankiScope && KOREADER_STORE.getSyncClippings()) {
+    if (requestUpdateAndWait() == RequestUpdateResult::Rendered) {
+      const auto anki = AnkiSync::run();
+      RenderLock lock(*this);
+      ankiResult = anki.status;
+      ankiCards = anki.cards;
+    } else {
+      LOG_ERR("StatsSync", "Cannot render before Anki sync");
+    }
   }
   LOG_INF("StatsSync", "Finished: synced=%u skipped=%u failed=%u", static_cast<unsigned>(uploaded),
           static_cast<unsigned>(skipped), static_cast<unsigned>(failed));
@@ -1540,6 +1554,15 @@ void StatsUploadActivity::render(RenderLock&&) {
     }
     if (scope != Scope::ReadingStats)
       rowY += UITheme::drawCenteredStatusRow(renderer, area, UI_10_FONT_ID, rowY, tr(STR_CLIPPINGS), clippingsText) + 8;
+    if (scope != Scope::ReadingStats && state == State::Done && ankiResult != StatsUploadClient::Result::Skipped &&
+        ankiResult != StatsUploadClient::Result::Unsupported) {
+      char ankiText[48];
+      if (ankiResult == StatsUploadClient::Result::Ok)
+        snprintf(ankiText, sizeof(ankiText), tr(STR_ANKI_SYNC_COUNT_FORMAT), static_cast<unsigned>(ankiCards));
+      else
+        snprintf(ankiText, sizeof(ankiText), "%s", StatsUploadClient::resultString(ankiResult));
+      rowY += UITheme::drawCenteredStatusRow(renderer, area, UI_10_FONT_ID, rowY, tr(STR_ANKI), ankiText) + 8;
+    }
     if (listFailures) {
       // Each failed book with what failed and why, as far as the screen allows.
       const int bottom = area.y + area.height - (mappedInput.hasTouchHardware() ? 90 : 60);

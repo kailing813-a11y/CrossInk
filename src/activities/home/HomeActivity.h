@@ -108,6 +108,7 @@ class HomeActivity final : public Activity {
   void onFileTransferOpen();
   void onOpdsBrowserOpen();
   void onReadingStatsOpen();
+  void onAnkiReviewOpen();
   void onSavedItemsOpen();
   void onSuggestBookOpen();
 

@@ -36,6 +36,8 @@
 #include "RecentBookProgress.h"
 #include "RecentBooksStore.h"
 #include "SavedItemsHomeActivity.h"
+#include "activities/anki/AnkiReviewActivity.h"
+#include "anki/AnkiQueue.h"
 #include "activities/library/SuggestBookActivity.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
@@ -65,6 +67,7 @@ enum class HomeMenuAction {
   Bookmarks,
   FileTransfer,
   Settings,
+  AnkiReview,
 };
 
 struct HomeMenuEntry {
@@ -74,7 +77,7 @@ struct HomeMenuEntry {
 };
 
 struct HomeMenuEntries {
-  static constexpr int kCapacity = 9;
+  static constexpr int kCapacity = 10;
   std::array<HomeMenuEntry, kCapacity> entries{};
   int count = 0;
 
@@ -230,6 +233,10 @@ bool ensureReusableCoverPath(RecentBook& book) {
   return true;
 }
 
+// Set in onEnter() from the SD card; read while building menus. A file-scope
+// flag avoids threading one more parameter through every menu builder.
+bool homeHasAnkiQueue = false;
+
 const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
   if (hasBookmarks && hasClippings) return tr(STR_BOOKMARKS_AND_CLIPPINGS);
   if (hasClippings) return tr(STR_CLIPPINGS);
@@ -250,6 +257,9 @@ void appendHomeMenuItems(HomeMenuEntries& items, bool hasOpdsServers, bool hasRe
   }
   if (hasBookmarks || hasClippings) {
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
+  }
+  if (homeHasAnkiQueue) {
+    items.push({tr(STR_ANKI_REVIEW), Text, HomeMenuAction::AnkiReview});
   }
 
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
@@ -279,6 +289,9 @@ HomeMenuEntries buildMinimalMenuItems(bool hasOpdsServers, bool hasReadingStats,
   }
   if (hasReadingStats) {
     items.push({tr(STR_READING_STATS), Chart, HomeMenuAction::ReadingStats});
+  }
+  if (homeHasAnkiQueue) {
+    items.push({tr(STR_ANKI_REVIEW), Text, HomeMenuAction::AnkiReview});
   }
 
   items.push({tr(STR_FILE_TRANSFER), Transfer, HomeMenuAction::FileTransfer});
@@ -847,6 +860,7 @@ void HomeActivity::onEnter() {
   // Check if any books have bookmarks (directory scan only, no file parsing)
   hasBookmarks = BookmarkStore::hasAnyBookmarks();
   hasClippings = ClippingStore::hasAnyClippings();
+  homeHasAnkiQueue = anki::hasQueue();
 
   selectorIndex = 0;
   lastCarouselBookIndex = 0;
@@ -1508,6 +1522,9 @@ void HomeActivity::loop() {
           case HomeMenuAction::Bookmarks:
             onSavedItemsOpen();
             break;
+          case HomeMenuAction::AnkiReview:
+            onAnkiReviewOpen();
+            break;
           case HomeMenuAction::FileTransfer:
             onFileTransferOpen();
             break;
@@ -1755,6 +1772,9 @@ void HomeActivity::loop() {
         break;
       case HomeMenuAction::Bookmarks:
         onSavedItemsOpen();
+        break;
+      case HomeMenuAction::AnkiReview:
+        onAnkiReviewOpen();
         break;
       case HomeMenuAction::FileTransfer:
         onFileTransferOpen();
@@ -2424,6 +2444,13 @@ void HomeActivity::onSuggestBookOpen() {
                            }
                            requestUpdate();
                          });
+}
+
+void HomeActivity::onAnkiReviewOpen() {
+  startActivityForResult(std::make_unique<AnkiReviewActivity>(renderer, mappedInput), [this](const ActivityResult&) {
+    homeHasAnkiQueue = anki::hasQueue();
+    requestUpdate();
+  });
 }
 
 void HomeActivity::onSavedItemsOpen() {
