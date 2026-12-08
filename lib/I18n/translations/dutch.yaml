@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "De herhaalwachtrij kon niet worden gelezen. Synchroniseer opnie
 STR_ANKI_REMAINING_FORMAT: "Nog %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Nog %u · pagina %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u kaarten"
+STR_VIEW_READING_STATS: "Leesstatistieken bekijken"

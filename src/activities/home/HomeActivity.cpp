@@ -243,17 +243,15 @@ const char* savedItemsLabel(bool hasBookmarks, bool hasClippings) {
   return tr(STR_BOOKMARKS);
 }
 
-void appendHomeMenuItems(HomeMenuEntries& items, bool hasOpdsServers, bool hasReadingStats, bool hasBookmarks,
-                         bool hasClippings) {
-  items.push({tr(STR_BROWSE_FILES), Folder, HomeMenuAction::BrowseFiles});
+// Browse Files and Reading Stats live in Settings > System to keep this menu
+// short; the Library-swap option and the minimal theme still reach Browse Files.
+void appendHomeMenuItems(HomeMenuEntries& items, bool hasOpdsServers, [[maybe_unused]] bool hasReadingStats,
+                         bool hasBookmarks, bool hasClippings) {
   items.push({tr(STR_LIBRARY), Library, HomeMenuAction::Library});
   items.push({tr(STR_SUGGEST_BOOK), Book, HomeMenuAction::SuggestBook});
 
   if (hasOpdsServers) {
     items.push({tr(STR_OPDS_BROWSER), Opds, HomeMenuAction::OpdsBrowser});
-  }
-  if (hasReadingStats) {
-    items.push({tr(STR_READING_STATS), Chart, HomeMenuAction::ReadingStats});
   }
   if (hasBookmarks || hasClippings) {
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
@@ -272,7 +270,8 @@ HomeMenuEntries buildHomeMenuItems(bool hasOpdsServers, bool hasReadingStats, bo
   return items;
 }
 
-HomeMenuEntries buildMinimalMenuItems(bool hasOpdsServers, bool hasReadingStats, bool hasBookmarks, bool hasClippings) {
+HomeMenuEntries buildMinimalMenuItems(bool hasOpdsServers, [[maybe_unused]] bool hasReadingStats, bool hasBookmarks,
+                                      bool hasClippings) {
   HomeMenuEntries items;
   if (SETTINGS.isLibraryFileBrowserSwapped()) {
     items.push({tr(STR_BROWSE_FILES), Folder, HomeMenuAction::BrowseFiles});
@@ -286,9 +285,6 @@ HomeMenuEntries buildMinimalMenuItems(bool hasOpdsServers, bool hasReadingStats,
   }
   if (hasBookmarks || hasClippings) {
     items.push({savedItemsLabel(hasBookmarks, hasClippings), BookmarkIcon, HomeMenuAction::Bookmarks});
-  }
-  if (hasReadingStats) {
-    items.push({tr(STR_READING_STATS), Chart, HomeMenuAction::ReadingStats});
   }
   if (homeHasAnkiQueue) {
     items.push({tr(STR_ANKI_REVIEW), Text, HomeMenuAction::AnkiReview});

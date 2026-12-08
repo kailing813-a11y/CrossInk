@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Не вдалося прочитати чергу повтор�
 STR_ANKI_REMAINING_FORMAT: "Залишилось: %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Залишилось: %u · стор. %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "Карток: %u"
+STR_VIEW_READING_STATS: "Переглянути статистику читання"

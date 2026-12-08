@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Repetitionskön kunde inte läsas. Synkronisera igen för att e
 STR_ANKI_REMAINING_FORMAT: "%u kvar"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u kvar · sida %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u kort"
+STR_VIEW_READING_STATS: "Visa lässtatistik"

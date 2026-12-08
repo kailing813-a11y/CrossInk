@@ -115,7 +115,7 @@ Upon turning the device on for the first time, you will be placed on the **[Home
 
 ### 3.1 Home Screen
 
-The Home screen is the main menu. It shows the book you are reading and these entries: **[Browse Files](#33-browse-files-screen)**, **[Library](#34-library-screen)**, **OPDS Browser** (once you have added an OPDS server), **Reading Stats** and **Bookmarks**/**Clippings** (when there is something to show), **[File Transfer](#35-file-transfer-screen)**, and **[Settings](#36-settings)**. The layout depends on your **UI Theme**. To start reading, see **[Reading Mode](#4-reading-mode)**.
+The Home screen is the main menu. It shows the book you are reading and these entries: **[Library](#34-library-screen)**, **OPDS Browser** (once you have added an OPDS server), **Bookmarks**/**Clippings** and **Anki Review** (when there is something to show), **[File Transfer](#35-file-transfer-screen)**, and **[Settings](#36-settings)**. **[Browse Files](#33-browse-files-screen)** and **Reading Stats** are under **Settings > System** (**Browse Files** and **View Reading Stats**). The layout depends on your **UI Theme**. To start reading, see **[Reading Mode](#4-reading-mode)**.
 
 ### 3.2 Reading Mode
 

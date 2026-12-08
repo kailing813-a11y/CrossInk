@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "تعذرت قراءة قائمة المراجعة. زامن م�
 STR_ANKI_REMAINING_FORMAT: "متبقٍ %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "متبقٍ %u · صفحة %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u بطاقة"
+STR_VIEW_READING_STATS: "عرض إحصاءات القراءة"

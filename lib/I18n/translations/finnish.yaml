@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Kertausjonoa ei voitu lukea. Synkronoi uudelleen korvataksesi s
 STR_ANKI_REMAINING_FORMAT: "%u jäljellä"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u jäljellä · sivu %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u korttia"
+STR_VIEW_READING_STATS: "Näytä lukutilastot"

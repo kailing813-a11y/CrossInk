@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Не ўдалося прачытаць чаргу паўтар�
 STR_ANKI_REMAINING_FORMAT: "Засталося: %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Засталося: %u · старонка %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "Картак: %u"
+STR_VIEW_READING_STATS: "Паглядзець статыстыку чытання"

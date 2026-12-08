@@ -112,6 +112,7 @@
 
 ### Changed
 
+- Browse Files and Reading Stats moved from the Home menu to Settings > System (Browse Files, View Reading Stats) to keep Home short. The Library/File Browser swap option still puts Browse Files on Home in the Minimal and Dashboard themes.
 - SD fonts containing both BMP and supplementary Unicode ranges use less resident lookup-table memory, and TTF fonts validate faster while preserving font integrity checks.
 - English is the only built-in interface language. Other languages are included in a separate release download and installed through Language settings.
 - Display → Hide Battery % is replaced by the Battery option in each status bar's settings; existing choices carry over.

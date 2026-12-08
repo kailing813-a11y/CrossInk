@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Coada de recapitulare nu a putut fi citită. Sincronizează din
 STR_ANKI_REMAINING_FORMAT: "%u rămase"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u rămase · pagina %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u carduri"
+STR_VIEW_READING_STATS: "Vezi statisticile de citire"

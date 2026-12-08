@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Gennemgangskøen kunne ikke læses. Synkroniser igen for at ers
 STR_ANKI_REMAINING_FORMAT: "%u tilbage"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u tilbage · side %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u kort"
+STR_VIEW_READING_STATS: "Vis læsestatistik"

@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Impossibile leggere la coda di ripasso. Sincronizza di nuovo pe
 STR_ANKI_REMAINING_FORMAT: "%u rimaste"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u rimaste · pagina %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u carte"
+STR_VIEW_READING_STATS: "Visualizza statistiche di lettura"

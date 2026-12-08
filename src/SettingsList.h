@@ -1076,7 +1076,12 @@ inline std::vector<SettingInfo> buildDisplaySleepSettingsList(const std::vector<
 
 inline std::vector<SettingInfo> buildSystemSettingsParentList(const std::vector<SettingInfo>& allSettings) {
   std::vector<SettingInfo> systemSettings;
-  systemSettings.reserve(10);
+  systemSettings.reserve(12);
+  // Moved here from the Home menu to keep Home short.
+  systemSettings.push_back(SettingInfo::Action(StrId::STR_BROWSE_FILES, SettingAction::OpenFileBrowser));
+  if (SETTINGS.shouldTrackReadingStats()) {
+    systemSettings.push_back(SettingInfo::Action(StrId::STR_VIEW_READING_STATS, SettingAction::OpenReadingStats));
+  }
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_DEVICE, SettingAction::SystemDevice));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_SYSTEM_FILES_CACHE, SettingAction::SystemFilesCache));
   systemSettings.push_back(SettingInfo::Submenu(StrId::STR_READING_STATS, SettingAction::SystemReadingStats));

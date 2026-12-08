@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Vrste za ponavljanje ni bilo mogoče prebrati. Znova sinhronizi
 STR_ANKI_REMAINING_FORMAT: "Ostane %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Ostane %u · stran %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "Kartic: %u"
+STR_VIEW_READING_STATS: "Prikaži statistiko branja"

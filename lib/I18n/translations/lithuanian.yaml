@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Nepavyko perskaityti kartojimo eilės. Sinchronizuokite dar kar
 STR_ANKI_REMAINING_FORMAT: "Liko %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Liko %u · psl. %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "Kortelių: %u"
+STR_VIEW_READING_STATS: "Peržiūrėti skaitymo statistiką"

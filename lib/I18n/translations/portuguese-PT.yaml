@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Não foi possível ler a fila de revisão. Sincronize novamente
 STR_ANKI_REMAINING_FORMAT: "%u restantes"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u restantes · página %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u cartões"
+STR_VIEW_READING_STATS: "Ver estatísticas de leitura"

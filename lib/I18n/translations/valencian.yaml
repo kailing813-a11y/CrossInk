@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "No s'ha pogut llegir la cua de repàs. Torna a sincronitzar per
 STR_ANKI_REMAINING_FORMAT: "Queden %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Queden %u · pàgina %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u targetes"
+STR_VIEW_READING_STATS: "Mostra les estadístiques de lectura"

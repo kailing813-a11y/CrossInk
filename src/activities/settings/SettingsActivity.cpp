@@ -47,6 +47,7 @@
 #include "SilentRestart.h"
 #include "StatusBarSettingsActivity.h"
 #include "activities/network/WifiSelectionActivity.h"
+#include "activities/reader/BookStatsActivity.h"
 #include "activities/reader/GlobalReadingStats.h"
 #include "activities/util/ConfirmationActivity.h"
 #include "activities/util/IntervalSelectionActivity.h"
@@ -1496,6 +1497,32 @@ void SettingsActivity::toggleCurrentSetting() {
             if (activeSubmenu == SettingAction::None) openSubmenu(SettingAction::SystemDevice);
             pendingLanguageDownloads = true;  // Handled in loop(), once the Settings screen is current again.
           }
+          requestUpdate();
+        });
+        break;
+      }
+      case SettingAction::OpenFileBrowser:
+        activityManager.goToFileBrowser();
+        break;
+      case SettingAction::OpenReadingStats: {
+        // Overall stats only: Settings has no current book. Same screens Home used to open.
+        const GlobalReadingStats local = GlobalReadingStats::load();
+        const char* title = tr(STR_READING_STATS);
+        std::unique_ptr<BookStatsActivity> stats;
+        if (GlobalReadingStats::hasSyncedStats()) {
+          stats = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title, std::string{},
+                                                       BookReadingStats{}, -1.0f, false, 0, local,
+                                                       GlobalReadingStats::loadAggregated(local), false);
+        } else {
+          stats = makeUniqueNoThrow<BookStatsActivity>(renderer, mappedInput, title, std::string{},
+                                                       BookReadingStats{}, -1.0f, false, 0, local, false);
+        }
+        if (!stats) {
+          LOG_ERR("SET", "OOM: Reading Stats activity");
+          return;
+        }
+        startActivityForResult(std::move(stats), [this](const ActivityResult&) {
+          mappedInput.suppressNextConfirmRelease();
           requestUpdate();
         });
         break;

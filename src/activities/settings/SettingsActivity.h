@@ -42,6 +42,8 @@ enum class SettingAction {
   ControlsEdgeGestures,
   ReleaseNotes,
   About,
+  OpenFileBrowser,
+  OpenReadingStats,
   SystemDevice,
   SystemFilesCache,
   SystemReadingStats,

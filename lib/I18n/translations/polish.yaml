@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Nie można odczytać kolejki powtórek. Zsynchronizuj ponownie,
 STR_ANKI_REMAINING_FORMAT: "Zostało %u"
 STR_ANKI_REMAINING_PAGE_FORMAT: "Zostało %u · strona %u/%u"
 STR_ANKI_SYNC_COUNT_FORMAT: "Fiszek: %u"
+STR_VIEW_READING_STATS: "Pokaż statystyki czytania"

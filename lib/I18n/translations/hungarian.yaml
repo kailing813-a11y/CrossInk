@@ -1012,3 +1012,4 @@ STR_ANKI_ERROR: "Az ismétlési sor nem olvasható. Szinkronizálj újra a cser�
 STR_ANKI_REMAINING_FORMAT: "%u maradt"
 STR_ANKI_REMAINING_PAGE_FORMAT: "%u maradt · %u/%u. oldal"
 STR_ANKI_SYNC_COUNT_FORMAT: "%u kártya"
+STR_VIEW_READING_STATS: "Olvasási statisztika megtekintése"
