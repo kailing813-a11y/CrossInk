@@ -39,6 +39,9 @@ class AnkiReviewActivity final : public Activity {
     int16_t height = 0;
     int8_t image = -1;
     Part part = Part::Front;
+    // Image rows only: why the image could not be laid out (0 = fine). The row
+    // then shows the reason instead of leaving a silent blank.
+    int8_t imageError = 0;
   };
 
   State state = State::Empty;
@@ -71,6 +74,7 @@ class AnkiReviewActivity final : public Activity {
   bool loadNextCard();
   void layout();
   void layoutText(const char* text, Part part, int width);
+  // Height the image will take, or a negative ImageError when it cannot be used.
   int imageHeight(uint8_t index, int maxWidth, int maxHeight) const;
   void paginate(int contentHeight);
   void answer(anki::Ease ease);

@@ -69,6 +69,14 @@ uint64_t nowUnixMs() {
   return static_cast<uint64_t>(now) * 1000ULL + (millis() % 1000);
 }
 
+// Negative imageHeight() results. A parse failure is reported as
+// IMAGE_PARSE - BmpReaderError, so the on-screen code names the reader's error.
+constexpr int IMAGE_MISSING = -1;
+constexpr int IMAGE_OPEN = -2;
+constexpr int IMAGE_INDEX = -3;
+constexpr int IMAGE_PARSE = -10;
+constexpr int IMAGE_DRAW = -9;
+
 bool isBreakAfter(const uint32_t cp) { return cp == ' ' || utf8IsCjkBreakable(cp); }
 
 void imagePath(char* out, const size_t capacity, const char* name) {
@@ -179,14 +187,24 @@ bool AnkiReviewActivity::loadNextCard() {
 int AnkiReviewActivity::imageHeight(const uint8_t index, const int maxWidth, const int maxHeight) const {
   char path[sizeof(anki::MEDIA_DIR) + anki::MEDIA_NAME_LEN + 2];
   imagePath(path, sizeof(path), card.images[index]);
+  if (!Storage.exists(path)) {
+    LOG_ERR("ANKI", "Image missing: %s", path);
+    return IMAGE_MISSING;
+  }
   HalFile file;
-  if (!Storage.exists(path) || !Storage.openFileForRead("ANKI", path, file)) return 0;
+  if (!Storage.openFileForRead("ANKI", path, file)) {
+    LOG_ERR("ANKI", "Image open failed: %s", path);
+    return IMAGE_OPEN;
+  }
   Bitmap bitmap(file);
-  int height = 0;
-  if (bitmap.parseHeaders() == BmpReaderError::Ok && bitmap.getWidth() > 0) {
+  const BmpReaderError parsed = bitmap.parseHeaders();
+  int height = IMAGE_PARSE - static_cast<int>(parsed);
+  if (parsed == BmpReaderError::Ok && bitmap.getWidth() > 0 && bitmap.getHeight() > 0) {
     const float scale = std::min({1.0f, static_cast<float>(maxWidth) / static_cast<float>(bitmap.getWidth()),
                                   static_cast<float>(maxHeight) / static_cast<float>(bitmap.getHeight())});
     height = std::max(1, static_cast<int>(static_cast<float>(bitmap.getHeight()) * scale));
+  } else {
+    LOG_ERR("ANKI", "Image parse failed (%d): %s", static_cast<int>(parsed), path);
   }
   file.close();
   return height;
@@ -202,16 +220,19 @@ void AnkiReviewActivity::layoutText(const char* text, const Part part, const int
     if (!end) end = paragraph + strlen(paragraph);
     if (*paragraph == anki::IMG_MARK) {
       const int index = atoi(paragraph + 1);
-      if (index >= 0 && index < card.imageCount) {
-        const int h = imageHeight(static_cast<uint8_t>(index), width, area.height);
-        if (h > 0) {
-          Row row;
-          row.image = static_cast<int8_t>(index);
-          row.height = static_cast<int16_t>(h + ROW_GAP);
-          row.part = part;
-          rows.push_back(row);
-        }
+      const bool known = index >= 0 && index < card.imageCount;
+      const int h = known ? imageHeight(static_cast<uint8_t>(index), width, area.height) : IMAGE_INDEX;
+      Row row;
+      row.image = static_cast<int8_t>(known ? index : 0);
+      row.part = part;
+      if (h > 0) {
+        row.height = static_cast<int16_t>(h + ROW_GAP);
+      } else {
+        if (!known) LOG_ERR("ANKI", "Image marker %d but card has %u images", index, card.imageCount);
+        row.imageError = static_cast<int8_t>(std::max(h, -127));
+        row.height = static_cast<int16_t>(lineHeight);
       }
+      rows.push_back(row);
     } else if (paragraph == end) {
       Row row;
       row.start = static_cast<uint16_t>(paragraph - text);
@@ -484,15 +505,33 @@ void AnkiReviewActivity::render(RenderLock&&) {
       const int lineY = y + row.height / 2;
       renderer.drawLine(area.x, lineY, area.x + area.width - 1, lineY);
     } else if (row.image >= 0) {
-      imagePath(path, sizeof(path), card.images[row.image]);
-      HalFile file;
-      if (Storage.openFileForRead("ANKI", path, file)) {
-        Bitmap bitmap(file);
-        if (bitmap.parseHeaders() == BmpReaderError::Ok) {
-          const int drawWidth = std::min(area.width, bitmap.getWidth());
-          renderer.drawBitmap(bitmap, area.x + (area.width - drawWidth) / 2, y, area.width, row.height - ROW_GAP);
+      int error = row.imageError;
+      if (error == 0) {
+        imagePath(path, sizeof(path), card.images[row.image]);
+        HalFile file;
+        if (Storage.openFileForRead("ANKI", path, file)) {
+          Bitmap bitmap(file);
+          const BmpReaderError parsed = bitmap.parseHeaders();
+          if (parsed != BmpReaderError::Ok) {
+            error = IMAGE_PARSE - static_cast<int>(parsed);
+          } else {
+            const int drawWidth = std::min(area.width, bitmap.getWidth());
+            if (!renderer.drawBitmap(bitmap, area.x + (area.width - drawWidth) / 2, y, area.width,
+                                     row.height - ROW_GAP)) {
+              error = IMAGE_DRAW;
+            }
+          }
+          file.close();
+        } else {
+          error = IMAGE_OPEN;
         }
-        file.close();
+        if (error != 0) LOG_ERR("ANKI", "Image draw failed (%d): %s", error, path);
+      }
+      if (error != 0) {
+        // Say what went wrong where the picture should be, instead of a blank.
+        char note[48];
+        snprintf(note, sizeof(note), "[image error %d]", error);
+        renderer.drawText(UI_10_FONT_ID, area.x, y, note);
       }
     } else if (row.length > 0) {
       const size_t bytes = std::min<size_t>(row.length, SCRATCH_MAX);
