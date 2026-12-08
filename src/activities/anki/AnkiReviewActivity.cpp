@@ -15,6 +15,7 @@
 
 #include "SdCardFontSystem.h"
 #include "activities/util/ConfirmationActivity.h"
+#include "components/TouchActionButtons.h"
 #include "components/UITheme.h"
 #include "fontIds.h"
 #include "util/InputReleaseGuard.h"
@@ -28,12 +29,39 @@ struct Area {
   int x, y, width, height;
 };
 
-Area contentArea(GfxRenderer& renderer) {
+// Touch devices get an on-screen action bar under the card (the front-button
+// hints are not tappable).
+constexpr int TOUCH_BAR_HEIGHT = TouchActionButtons::kDefaultHeight;
+constexpr int TOUCH_BAR_MARGIN = 12;
+
+Area contentArea(GfxRenderer& renderer, const bool touch) {
   const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
   const int headerHeight = UITheme::getInstance().getMetrics().headerHeight;
+  const int bar = touch ? TOUCH_BAR_HEIGHT + 2 * TOUCH_BAR_MARGIN : 0;
   return {safe.x + SIDE_PADDING, safe.y + headerHeight + 8, std::max(1, safe.width - 2 * SIDE_PADDING),
-          std::max(1, safe.height - headerHeight - 16)};
+          std::max(1, safe.height - headerHeight - 16 - bar)};
 }
+
+// `count` equal buttons in one row along the bottom of the safe area, left to
+// right. Rendering and hit testing both use this, so they cannot drift apart.
+TouchActionButtons::Layout touchBar(GfxRenderer& renderer, const uint8_t count) {
+  const Rect safe = UITheme::getInstance().getScreenSafeArea(renderer, true, false);
+  TouchActionButtons::Layout layout;
+  const int left = safe.x + SIDE_PADDING;
+  const int width = safe.width - 2 * SIDE_PADDING;
+  const int top = safe.y + safe.height - TOUCH_BAR_MARGIN - TOUCH_BAR_HEIGHT;
+  layout.container = Rect{left, top, width, TOUCH_BAR_HEIGHT};
+  layout.count = std::min<uint8_t>(count, static_cast<uint8_t>(TouchActionButtons::kMaxButtons));
+  const int gap = 8;
+  const int each = layout.count > 0 ? (width - gap * (layout.count - 1)) / layout.count : width;
+  for (uint8_t i = 0; i < layout.count; ++i) {
+    layout.buttons[i] = Rect{left + i * (each + gap), top, each, TOUCH_BAR_HEIGHT};
+  }
+  return layout;
+}
+
+// Touch bar indexes, left to right.
+constexpr uint8_t QUESTION_EXIT = 0, QUESTION_BAD = 1, QUESTION_SHOW = 2;
 
 uint64_t nowUnixMs() {
   const time_t now = time(nullptr);
@@ -166,7 +194,7 @@ int AnkiReviewActivity::imageHeight(const uint8_t index, const int maxWidth, con
 
 void AnkiReviewActivity::layoutText(const char* text, const Part part, const int width) {
   const int lineHeight = renderer.getLineHeight(fontId) + ROW_GAP;
-  const Area area = contentArea(renderer);
+  const Area area = contentArea(renderer, mappedInput.hasTouchHardware());
   char* measure = scratch;
   const char* paragraph = text;
   while (true) {
@@ -231,7 +259,7 @@ void AnkiReviewActivity::layoutText(const char* text, const Part part, const int
 
 void AnkiReviewActivity::layout() {
   rows.clear();
-  const Area area = contentArea(renderer);
+  const Area area = contentArea(renderer, mappedInput.hasTouchHardware());
   if (auto* fcm = renderer.getFontCacheManager()) {
     // Cold SD-card glyphs must be loaded before measuring (see IntervalSelectionActivity).
     if (!fcm->prewarmCache(fontId, card.front, 0x01)) LOG_ERR("ANKI", "Cannot prewarm question glyphs");
@@ -308,9 +336,16 @@ void AnkiReviewActivity::loop() {
   using Button = MappedInputManager::Button;
   if (InputReleaseGuard::consumeInitialRelease(mappedInput, Button::Confirm, initialConfirm)) return;
 
+  const bool touch = mappedInput.hasTouchHardware();
+  int tapX = 0, tapY = 0;
+  const bool tapped = touch && mappedInput.wasScreenTapped(tapX, tapY);
+  const auto swipe = touch ? mappedInput.wasSwipe() : MappedInputManager::SwipeDir::None;
+
   if (state == State::Question || state == State::Answer) {
-    const bool pageForward = mappedInput.wasReleased(Button::PageForward) || mappedInput.wasReleased(Button::Down);
-    const bool pageBack = mappedInput.wasReleased(Button::PageBack) || mappedInput.wasReleased(Button::Up);
+    const bool pageForward = mappedInput.wasReleased(Button::PageForward) || mappedInput.wasReleased(Button::Down) ||
+                             swipe == MappedInputManager::SwipeDir::Up;
+    const bool pageBack = mappedInput.wasReleased(Button::PageBack) || mappedInput.wasReleased(Button::Up) ||
+                          swipe == MappedInputManager::SwipeDir::Down;
     if (pageForward && page + 1u < pageStarts.size()) {
       {
         RenderLock lock(*this);
@@ -326,6 +361,40 @@ void AnkiReviewActivity::loop() {
       }
       requestUpdate();
       return;
+    }
+  }
+
+  if (tapped) {
+    switch (state) {
+      case State::Question: {
+        const int index = TouchActionButtons::indexAt(touchBar(renderer, 3), tapX, tapY);
+        if (index == QUESTION_EXIT) {
+          if (!anki::saveProgress(progress)) LOG_ERR("ANKI", "Progress not saved");
+          finish();
+        } else if (index == QUESTION_BAD) {
+          confirmBadCard();
+        } else {
+          // Show, or a tap anywhere on the card.
+          {
+            RenderLock lock(*this);
+            state = State::Answer;
+            layout();
+          }
+          requestUpdate();
+        }
+        return;
+      }
+      case State::Answer: {
+        // Left to right: Again, Hard, Good, Easy (worst to best).
+        const int index = TouchActionButtons::indexAt(touchBar(renderer, 4), tapX, tapY);
+        if (index >= 0 && index < 4) answer(static_cast<anki::Ease>(index + 1));
+        return;
+      }
+      case State::Done:
+      case State::Empty:
+      case State::Error:
+        if (TouchActionButtons::indexAt(touchBar(renderer, 1), tapX, tapY) == 0) finish();
+        return;
     }
   }
 
@@ -383,6 +452,10 @@ void AnkiReviewActivity::render(RenderLock&&) {
                                                : tr(STR_ANKI_ERROR);
     UITheme::drawCenteredWrappedText(renderer, safe, UI_10_FONT_ID, safe.y + safe.height / 3, text, 4, true,
                                      EpdFontFamily::REGULAR, 4);
+    if (mappedInput.hasTouchHardware()) {
+      const char* doneLabel[] = {tr(STR_DONE)};
+      TouchActionButtons::draw(renderer, touchBar(renderer, 1), doneLabel, 0);
+    }
     const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_DONE), "", "");
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
     renderer.displayBuffer();
@@ -399,7 +472,7 @@ void AnkiReviewActivity::render(RenderLock&&) {
   }
   GUI.drawHeader(renderer, headerRect, card.deck[0] ? card.deck : tr(STR_ANKI_REVIEW), subtitle);
 
-  const Area area = contentArea(renderer);
+  const Area area = contentArea(renderer, mappedInput.hasTouchHardware());
   const uint16_t first = page < pageStarts.size() ? pageStarts[page] : 0;
   const uint16_t last = page + 1u < pageStarts.size() ? pageStarts[page + 1] : static_cast<uint16_t>(rows.size());
   int y = area.y;
@@ -430,6 +503,15 @@ void AnkiReviewActivity::render(RenderLock&&) {
     y += row.height;
   }
 
+  if (mappedInput.hasTouchHardware()) {
+    if (state == State::Question) {
+      const char* actions[] = {tr(STR_EXIT), tr(STR_ANKI_BAD_CARD), tr(STR_ANKI_SHOW_ANSWER)};
+      TouchActionButtons::draw(renderer, touchBar(renderer, 3), actions, QUESTION_SHOW);
+    } else {
+      const char* grades[] = {tr(STR_ANKI_AGAIN), tr(STR_ANKI_HARD), tr(STR_ANKI_GOOD), tr(STR_ANKI_EASY)};
+      TouchActionButtons::draw(renderer, touchBar(renderer, 4), grades, 2);
+    }
+  }
   const auto labels =
       state == State::Question
           ? mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_EXIT)), tr(STR_ANKI_SHOW_ANSWER),

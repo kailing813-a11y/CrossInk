@@ -27,6 +27,11 @@ A server without the bridge answers 404, which the sync shows as nothing to do.
 | Question | Exit | Show answer | Bad card | Show answer |
 | Answer | Again | Hard | Good | Easy |
 
+On touch devices (X4 Pro, Sticky) the same actions are on-screen buttons under
+the card: **Exit · Bad card · Show** on the question, and **Again · Hard · Good ·
+Easy** on the answer, worst to best from left to right. Tapping the card also
+shows the answer; swipe up or down to page.
+
 The side buttons (and Up/Down) page through a card longer than one screen.
 **Again** brings the card back after 10 other answers. **Bad card** asks for
 confirmation, then suspends the card in Anki and tags it `crossink-rejected`.
