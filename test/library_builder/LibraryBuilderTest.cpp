@@ -22,7 +22,8 @@ using namespace library;
 std::vector<std::string> preservedCacheClears;
 bool preserveCacheState = true;
 
-bool clearBookCachePreservingUserState(const std::string& path) {
+bool clearBookCachePreservingUserState(const std::string& path, const bool sourceChanged) {
+  EXPECT_TRUE(sourceChanged);
   preservedCacheClears.push_back(path);
   return preserveCacheState;
 }
@@ -1555,4 +1556,32 @@ TEST_F(LibraryBuilderTest, CancellingWhileCreatingTheMetadataCacheLeavesNoPartia
   }
   ASSERT_TRUE(buildLibraryIndex("/", stats, true));
   EXPECT_EQ(stats.books, 6);
+}
+
+TEST_F(LibraryBuilderTest, VersionSixSeriesMetadataIsReparsedIncludingPersistentCache) {
+  bookMetadata["/a.epub"].series = "Old wrong series";
+  initial();
+  LibraryIndexFile before;
+  ASSERT_TRUE(before.open(INDEX));
+  ClixRecord original{};
+  ASSERT_TRUE(recordAtPath(before, "/a.epub", original));
+  before.close();
+  fake::files[INDEX]->bytes[offsetof(ClixHeader, formatVersion)] = 6;
+  ASSERT_TRUE(fake::files.count(library::LibraryMetadataCache::slotPath()));
+  fake::files[library::LibraryMetadataCache::slotPath()]->bytes[4] = 1;
+  bookMetadata["/a.epub"].series = "Correct series";
+  bookMetadata["/a.epub"].seriesIndex = "2.5";
+  fake::parses = 0;
+  ASSERT_TRUE(buildLibraryIndex("/", stats, true));
+  EXPECT_EQ(fake::parses, 2u);
+  EXPECT_EQ(stats.metadataReused, 0);
+  LibraryIndexFile after;
+  ASSERT_TRUE(after.open(INDEX));
+  EXPECT_EQ(after.header().formatVersion, CLIX_FORMAT_VERSION);
+  ClixRecord rebuilt{};
+  ASSERT_TRUE(recordAtPath(after, "/a.epub", rebuilt));
+  EXPECT_EQ(rebuilt.firstSeen, original.firstSeen);
+  std::string series;
+  ASSERT_TRUE(after.readSeries(rebuilt, series));
+  EXPECT_EQ(series, "Correct series");
 }

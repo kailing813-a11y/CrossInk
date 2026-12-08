@@ -1,0 +1,36 @@
+#pragma once
+
+#include <cstddef>
+#include <memory>
+
+// App-facing transport for the CrossPoint stats snapshot API.
+class StatsUploadClient {
+ public:
+  enum class Result { Ok, Network, Auth, Unsupported, InvalidResponse, LowMemory, Server, Skipped };
+  StatsUploadClient();
+  ~StatsUploadClient();
+  Result put(const char* endpoint, const char* payload, bool book, bool daily = false);
+  // GET a JSON reply into `buffer` (NUL-terminated on success). A reply that
+  // does not fit returns InvalidResponse rather than a truncated body.
+  Result get(const char* endpoint, char* buffer, size_t capacity, size_t& length);
+  // Read-only capability check against the stats summary endpoint. Records the
+  // answer in the credential store; Unsupported means a KOSync-only server.
+  // A non-JSON 200 (captive portal, proxy page) is only persisted when
+  // `trustHtml` is set, i.e. right after the server accepted our credentials.
+  Result probe(bool trustHtml = false);
+  static const char* errorString(Result result);
+  // A server without the extension API is not an upload failure: progress-only
+  // servers simply have nothing to receive stats or clippings.
+  static bool failed(Result result) {
+    return result != Result::Ok && result != Result::Skipped && result != Result::Unsupported;
+  }
+  static const char* resultString(Result result);
+  // The upload is done with: sent, or nothing to send. "Unsupported" is not:
+  // the data still has to go once the server accepts it.
+  static bool settled(Result result) { return result == Result::Ok || result == Result::Skipped; }
+  static bool deviceId(char* out, size_t capacity);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl;
+};

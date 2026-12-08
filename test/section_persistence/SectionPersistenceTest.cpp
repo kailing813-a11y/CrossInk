@@ -19,11 +19,26 @@
 
 #include <GfxRenderer.h>
 
+extern uint32_t testHyphenationIdentity;
+extern std::vector<BookMetadataCache::TocEntry> testTocEntries;
+
 namespace {
-constexpr uint8_t kFullVersion = 83;
-constexpr uint8_t kPartialVersion = 0xC4;
-constexpr uint8_t kPreviousFullVersion = 82;
-constexpr uint8_t kPreviousPartialVersion = 0xC3;
+constexpr uint8_t kFullVersion = 97;
+constexpr uint8_t kPreImageAlignmentFullVersion = 94;
+constexpr uint8_t kPreImageAlignmentPartialVersion = 0xCF;
+constexpr uint8_t kPreFieldsetFullVersion = 93;
+constexpr uint8_t kPreFieldsetPartialVersion = 0xCE;
+constexpr uint8_t kS3BitmapFullVersion = 90;
+constexpr uint8_t kPartialVersion = 0xD2;
+constexpr uint8_t kS3BitmapPartialVersion = 0xCB;
+constexpr uint8_t kC3BitmapFullVersion = 89;
+constexpr uint8_t kC3BitmapPartialVersion = 0xCA;
+constexpr uint8_t kPreviousFullVersion = 87;
+constexpr uint8_t kParagraphSpacingFullVersion = 85;
+constexpr uint8_t kBorderSuppressionFullVersion = 84;
+constexpr uint8_t kPreviousPartialVersion = 0xC8;
+constexpr uint8_t kParagraphSpacingPartialVersion = 0xC6;
+constexpr uint8_t kBorderSuppressionPartialVersion = 0xC5;
 constexpr uint8_t kOlderFullVersion = 79;
 constexpr uint8_t kOlderPartialVersion = 0xF4;
 constexpr uint8_t kEarlierFullVersion = 78;
@@ -45,7 +60,9 @@ ReaderRenderSpec renderSpec() {
 struct SectionHarness {
   Epub epub{"/books/test.epub", "/cache"};
   GfxRenderer renderer;
-  Section section{epub, 0, renderer};
+  Section section;
+  explicit SectionHarness(EpubRenderMode mode = EpubRenderMode::CrossInkDefault)
+      : section(epub, 0, renderer, sectionCacheSuffixForRenderMode(mode)) {}
   ReaderRenderSpec spec = renderSpec();
 
   void begin(const std::vector<std::pair<std::string, uint16_t>>& anchors = {}) {
@@ -88,7 +105,11 @@ struct SectionHarness {
 
 class SectionPersistenceTest : public testing::Test {
  protected:
-  void SetUp() override { Storage.reset(); }
+  void SetUp() override {
+    Storage.reset();
+    testTocEntries.clear();
+    testHyphenationIdentity = 1;
+  }
 };
 
 TEST_F(SectionPersistenceTest, FullCommitReopensAndResolvesMetadataAcrossAChunkBoundary) {
@@ -163,10 +184,31 @@ TEST_F(SectionPersistenceTest, FailedCommitKeepsThePreviousReadableCache) {
 }
 
 TEST_F(SectionPersistenceTest, RejectsCachesFromPreviousLayoutRevisions) {
-  for (const uint8_t staleVersion :
-       {kPreviousFullVersion, kPreviousPartialVersion, kOlderFullVersion, kOlderPartialVersion, kEarlierFullVersion,
-        kEarlierPartialVersion, kLastReleaseFullVersion, kLastReleasePartialVersion,
-        kPreviousReleasePrepPartialVersion}) {
+  for (const uint8_t staleVersion : {uint8_t{96},
+                                     uint8_t{0xD1},
+                                     uint8_t{95},
+                                     uint8_t{0xD0},
+                                     kPreImageAlignmentFullVersion,
+                                     kPreImageAlignmentPartialVersion,
+                                     kPreFieldsetFullVersion,
+                                     kPreFieldsetPartialVersion,
+                                     kS3BitmapFullVersion,
+                                     kS3BitmapPartialVersion,
+                                     kC3BitmapFullVersion,
+                                     kC3BitmapPartialVersion,
+                                     kPreviousFullVersion,
+                                     kPreviousPartialVersion,
+                                     kParagraphSpacingFullVersion,
+                                     kParagraphSpacingPartialVersion,
+                                     kBorderSuppressionFullVersion,
+                                     kBorderSuppressionPartialVersion,
+                                     kOlderFullVersion,
+                                     kOlderPartialVersion,
+                                     kEarlierFullVersion,
+                                     kEarlierPartialVersion,
+                                     kLastReleaseFullVersion,
+                                     kLastReleasePartialVersion,
+                                     kPreviousReleasePrepPartialVersion}) {
     SectionHarness harness;
     harness.begin();
     harness.appendPages(1);
@@ -229,3 +271,191 @@ TEST_F(SectionPersistenceTest, PartialPositionLookupRejectsOffsetsBeyondCommitte
 }
 
 }  // namespace
+
+TEST_F(SectionPersistenceTest, SyncLookupsUseTheSelectedRenderModesCache) {
+  const EpubRenderMode modes[] = {EpubRenderMode::CrossInkDefault, EpubRenderMode::Balanced, EpubRenderMode::Light};
+  for (int i = 0; i < 3; ++i) {
+    SectionHarness harness(modes[i]);
+    harness.spec.renderMode = modes[i];
+    harness.begin();
+    harness.appendPages(i + 2);
+    ASSERT_TRUE(harness.commit(kFullVersion));
+    harness.finishSuccessfulCommit();
+  }
+  Epub epub{"/books/test.epub", "/cache"};
+  GfxRenderer renderer;
+  for (int i = 0; i < 3; ++i) {
+    Section section(epub, 0, renderer, sectionCacheSuffixForRenderMode(modes[i]));
+    EXPECT_EQ(section.getCachedPageCount(), i + 2);
+    EXPECT_EQ(section.getPageForParagraphIndex((i + 1) * 3), i + 1);
+  }
+}
+
+TEST_F(SectionPersistenceTest, ChangedPatternsInvalidateCompleteAndPartialSections) {
+  for (const auto version : {kFullVersion, kPartialVersion}) {
+    Storage.reset();
+    testTocEntries.clear();
+    testHyphenationIdentity = 41;
+    SectionHarness harness;
+    harness.begin();
+    harness.appendPages(1);
+    ASSERT_TRUE(harness.commit(version, version == kPartialVersion ? 100 : 0, 200));
+    harness.finishSuccessfulCommit();
+    testHyphenationIdentity = 42;
+    Section reopened(harness.epub, 0, harness.renderer);
+    EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
+  }
+}
+
+TEST_F(SectionPersistenceTest, PatternChangesDoNotInvalidateDisabledHyphenation) {
+  SectionHarness harness;
+  harness.spec.hyphenationEnabled = false;
+  harness.begin();
+  harness.appendPages(1);
+  ASSERT_TRUE(harness.commit(kFullVersion));
+  harness.finishSuccessfulCommit();
+  testHyphenationIdentity = 99;
+  Section reopened(harness.epub, 0, harness.renderer);
+  EXPECT_TRUE(reopened.loadSectionFile(harness.spec));
+}
+
+TEST_F(SectionPersistenceTest, CharacterSpacingInvalidatesCompleteAndPartialSections) {
+  for (const auto version : {kFullVersion, kPartialVersion}) {
+    Storage.reset();
+    testTocEntries.clear();
+    SectionHarness harness;
+    harness.spec.characterSpacing = -5;
+    harness.begin();
+    harness.appendPages(1);
+    ASSERT_TRUE(harness.commit(version, version == kPartialVersion ? 100 : 0, 200));
+    harness.finishSuccessfulCommit();
+    Section reopened(harness.epub, 0, harness.renderer);
+    EXPECT_TRUE(reopened.loadSectionFile(harness.spec));
+    harness.spec.characterSpacing = 5;
+    EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
+  }
+}
+
+TEST_F(SectionPersistenceTest, ParagraphPositionMatchesLegacyWalkAcrossChunks) {
+  SectionHarness harness;
+  harness.begin();
+  // A long paragraph crosses both 64-entry chunk boundaries.
+  for (uint16_t i = 0; i < 150; ++i) {
+    ASSERT_EQ(harness.section.build_->pageIndex.prepareAppend(), SectionPageIndex::PrepareResult::Ready);
+    const auto offset = harness.section.onPageComplete(std::make_unique<Page>());
+    harness.section.build_->pageIndex.appendPrepared({offset,
+                                                      static_cast<uint16_t>(i < 2     ? 1
+                                                                            : i < 140 ? 7
+                                                                                      : 9),
+                                                      0, i});
+  }
+  ASSERT_TRUE(harness.commit(kFullVersion));
+  harness.finishSuccessfulCommit();
+  Section reopened(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
+  const auto before = Storage.reads(reopened.filePath);
+  const auto position = reopened.getParagraphPositionForPage(90);
+  ASSERT_TRUE(position);
+  EXPECT_EQ(position->index, 7);
+  EXPECT_EQ(position->offset, 88);
+  EXPECT_EQ(position->span, 138);
+  EXPECT_LE(Storage.reads(reopened.filePath) - before, 6u);
+  for (uint16_t page : {0, 1, 2, 63, 64, 90, 127, 128, 139, 140, 149}) {
+    const auto index = reopened.getParagraphIndexForPage(page);
+    ASSERT_TRUE(index);
+    uint16_t start = page, end = page + 1;
+    while (start > 0 && reopened.getParagraphIndexForPage(start - 1) == index) --start;
+    while (end < reopened.pageCount && reopened.getParagraphIndexForPage(end) == index) ++end;
+    const auto actual = reopened.getParagraphPositionForPage(page);
+    ASSERT_TRUE(actual);
+    EXPECT_EQ(actual->index, *index);
+    EXPECT_EQ(actual->offset, page - start);
+    EXPECT_EQ(actual->span, end - start);
+  }
+  EXPECT_FALSE(reopened.getParagraphPositionForPage(150));
+}
+
+TEST_F(SectionPersistenceTest, ParagraphPositionUsesLivePrefixAndRejectsInvalidDiskTable) {
+  SectionHarness harness;
+  harness.begin();
+  const size_t headerSize = harness.section.file.position();
+  harness.appendPages(5);
+  ASSERT_TRUE(harness.commit(kPartialVersion, 100, 200));
+  harness.finishSuccessfulCommit();
+  Section reopened(harness.epub, 0, harness.renderer);
+  ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
+  auto replay = makeUniqueNoThrow<Section::BuildContext>();
+  for (uint16_t i = 0; i < 3; ++i) {
+    ASSERT_EQ(replay->pageIndex.prepareAppend(), SectionPageIndex::PrepareResult::Ready);
+    replay->pageIndex.appendPrepared({100u + i, 9, 0, 0});
+  }
+  reopened.build_ = std::move(replay);
+  // Disk page 3 is also paragraph 9, but page 4 is paragraph 12.
+  const auto position = reopened.getParagraphPositionForPage(1);
+  ASSERT_TRUE(position);
+  EXPECT_EQ(position->index, 9);
+  EXPECT_EQ(position->offset, 1);
+  EXPECT_EQ(position->span, 4);
+  const auto diskPosition = reopened.getParagraphPositionForPage(3);
+  ASSERT_TRUE(diskPosition);
+  EXPECT_EQ(diskPosition->offset, 3);
+  EXPECT_EQ(diskPosition->span, 4);
+  reopened.build_.reset();
+  auto bytes = Storage.bytes(reopened.filePath);
+  const uint32_t invalid = UINT32_MAX;
+  memcpy(bytes.data() + headerSize - 3 * sizeof(uint32_t), &invalid, sizeof(invalid));
+  Storage.put(reopened.filePath, bytes);
+  EXPECT_FALSE(reopened.getParagraphPositionForPage(1));
+}
+
+TEST_F(SectionPersistenceTest, PublisherFaceStateSurvivesCompleteAndPartialCommits) {
+  for (const uint8_t version : {kFullVersion, kPartialVersion}) {
+    Storage.reset();
+    testTocEntries.clear();
+    SectionHarness harness;
+    harness.spec.publisherFonts = PublisherFonts::Accents;
+    harness.begin();
+    harness.renderer.publisherUsage = 1;
+    harness.renderer.publisherSignature = 1111;
+    harness.appendPages(1);
+    const auto firstPageSignature = harness.section.layoutSignature();
+    harness.renderer.publisherUsage = 3;
+    harness.renderer.publisherSignature = 1234;
+    harness.appendPages(1);
+    EXPECT_NE(harness.section.layoutSignature(), firstPageSignature);
+    // Closing the font provider before a suspended commit cannot erase page requirements.
+    harness.renderer.publisherUsage = 0;
+    harness.renderer.publisherSignature = 0;
+    ASSERT_TRUE(harness.commit(version, 10, 100));
+    harness.finishSuccessfulCommit();
+    harness.renderer.publisherSignature = 1234;
+    Section reopened(harness.epub, 0, harness.renderer);
+    ASSERT_TRUE(reopened.loadSectionFile(harness.spec));
+    EXPECT_EQ(harness.renderer.restoredPublisherUsage, 3u);
+    EXPECT_EQ(reopened.layoutSignature(), harness.section.layoutSignature());
+    EXPECT_NE(reopened.layoutSignature(), readerRenderSpecSignature(harness.spec));
+    EXPECT_EQ(reopened.isPartial(), version == kPartialVersion);
+    harness.renderer.publisherSignature = 5678;
+    EXPECT_FALSE(reopened.loadSectionFile(harness.spec));
+  }
+}
+
+TEST_F(SectionPersistenceTest, ContentsSelectsLatestSubchapterAcrossAnchorBatches) {
+  SectionHarness h;
+  std::vector<std::pair<std::string, uint16_t>> anchors;
+  for (int i = 0; i < 70; ++i) {
+    BookMetadataCache::TocEntry entry{};
+    entry.spineIndex = 0;
+    entry.anchor = "chapter" + std::to_string(i);
+    anchors.emplace_back(entry.anchor, i);
+    testTocEntries.push_back(entry);
+  }
+  h.begin(anchors);
+  EXPECT_EQ(h.section.getTocIndexForPage(65), 65);
+  h.appendPages(70);
+  ASSERT_TRUE(h.commit(kFullVersion));
+  h.finishSuccessfulCommit();
+  EXPECT_EQ(h.section.getTocIndexForPage(65), 65);
+  EXPECT_EQ(h.section.getTocIndexForPage(0), 0);
+  EXPECT_EQ(h.section.getTocIndexForPage(100), 69);
+}

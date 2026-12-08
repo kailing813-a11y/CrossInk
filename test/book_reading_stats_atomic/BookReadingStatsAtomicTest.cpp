@@ -144,3 +144,51 @@ TEST_F(BookReadingStatsAtomicTest, FailedFallbackRemovalKeepsCanonicalStats) {
   EXPECT_TRUE(Storage.exists(statsPath.c_str()));
   EXPECT_EQ(BookReadingStats::load(CACHE_PATH).totalReadingSeconds, 456U);
 }
+
+TEST_F(BookReadingStatsAtomicTest, UploadRejectsMissingTruncatedAndNewerSnapshots) {
+  BookReadingStats snapshot;
+  EXPECT_FALSE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
+  FsFile file;
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath, file));
+  ASSERT_EQ(file.write(static_cast<uint8_t>(5)), 1U);
+  file.close();
+  EXPECT_FALSE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
+  ASSERT_TRUE(statsWithSeconds(123).save(CACHE_PATH));
+  ASSERT_TRUE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
+  EXPECT_EQ(snapshot.totalReadingSeconds, 123U);
+  // Oversized future payload must not be accepted merely because its first
+  // 73 bytes look like the current format.
+  ASSERT_TRUE(Storage.openFileForWrite("TEST", statsPath, file));
+  uint8_t oversized[74]{};
+  oversized[0] = 5;
+  file.write(oversized, sizeof(oversized));
+  file.close();
+  EXPECT_FALSE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
+}
+
+TEST_F(BookReadingStatsAtomicTest, UploadAcceptsAnExplicitlySavedEmptySnapshot) {
+  ASSERT_TRUE(BookReadingStats{}.save(CACHE_PATH));
+  BookReadingStats snapshot;
+  EXPECT_TRUE(BookReadingStats::loadForUpload(CACHE_PATH, snapshot));
+  EXPECT_EQ(snapshot.totalReadingSeconds, 0U);
+}
+
+TEST_F(BookReadingStatsAtomicTest, PeekListInfoReadsSessionsAndCompletion) {
+  BookReadingStats stats;
+  stats.sessionCount = 7;
+  stats.totalReadingSeconds = 5400;
+  stats.isCompleted = true;
+  ASSERT_TRUE(stats.save(CACHE_PATH));
+
+  const auto info = BookReadingStats::peekListInfo(CACHE_PATH);
+  EXPECT_EQ(info.sessionCount, 7U);
+  EXPECT_EQ(info.totalReadingSeconds, 5400U);
+  EXPECT_TRUE(info.completed);
+  EXPECT_TRUE(BookReadingStats::peekCompleted(CACHE_PATH));
+}
+
+TEST_F(BookReadingStatsAtomicTest, PeekListInfoWithoutStatsIsEmpty) {
+  const auto info = BookReadingStats::peekListInfo(CACHE_PATH);
+  EXPECT_EQ(info.sessionCount, 0U);
+  EXPECT_FALSE(info.completed);
+}

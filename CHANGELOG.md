@@ -1,3 +1,142 @@
+## [Unreleased]
+
+### Added
+
+- Review Anki cards on the reader: with anki-bridge running next to your sync server, Sync Books, Sync Clippings, or Sync Folder also downloads today's due Anki cards, text and images, and uploads your answers. Open Anki Review from Home, page through long cards, and answer Again, Hard, Good, or Easy; Bad card suspends a card for review in Anki. Your answers are applied in Anki at the next sync, unless the card was reviewed on another device first.
+- Suggest a Book from the Home menu or the Library menu (Menu button, or ⋮ on touch devices): shows a random unfinished book with its cover, author, series, genre, format, size, and progress, and asks "Open Book?". Choose Another to see a different book; books you keep passing on come up less often, books you keep returning to or spend real time in come up more often, books only briefly sampled and then left fade, and authors and genres you open or pass on gradually shift future picks.
+- Sync clippings both ways with CrossPoint Sync: clippings made on other devices (including KOReader) download as highlights, clippings deleted elsewhere are removed, and deleting a clipping on the reader deletes it on the server at the next sync.
+- Discover and upload static `.otf` fonts on ESP32-S3 readers, including OpenType CFF fonts and CFF files named `.ttf`, from SD or the Fonts web upload. Variable fonts and font collections remain unsupported (CrossPoint #3646, #3717).
+- Assign Select Chapter to shortcuts, Quick Actions, or touch gestures to open the chapter list directly in EPUB and XTC books.
+- Track active reading seconds by local day, sync daily reading time to CrossPoint Sync, and show today's total and 7-day average on the This Device reading stats page.
+- Preview OPDS book descriptions before downloading, with scrollable text on touch and button devices. Long descriptions show a bounded excerpt.
+- Sync a selected EPUB’s progress or an XTC book’s reading stats from its Library or File Browser context menu; Sync Folder and Sync Books include XTC stats too.
+- Use server filenames for OPDS downloads to match reading progress across devices; missing or unsafe names fall back to Author - Title.
+- View device hardware, firmware/build identity, storage, and memory diagnostics in Settings → System → About without exposing network or device identifiers. Export allowlisted diagnostics and global preferences as local support JSON after confirming the scope; optional EPUB overrides are anonymous, and network/device identifiers, credentials, and reading history are excluded.
+- Turn image grayscale on or off globally or for individual EPUB books, independently of text anti-aliasing.
+- Use Home/Reader shortcuts on touch devices.
+- Customize reader and global status bars: choose Small, Medium, or Large text for each reader bar, set a separate global text size, choose battery display (Icon + %, Icon Only, or % Only) independently for the top, bottom, and global bars, and hide either reader bar without clearing its assigned slots.
+- Finished EPUB and XTC books show a checkmarked book icon in the File Browser and Library list.
+- Calibrate each screen edge in Settings → Display → Screen Calibration to keep text and status bars clear of the bezel. Calibration stays on the device when changing SD cards.
+- Choose Directional or Legacy menu navigation in Controls to restore the previous button behavior in Settings and the reader menu.
+- Sync Books from the new Sync Server section in File Transfer to sync progress, reading stats, and clippings for every book on the SD card in one pass, without needing a Library refresh. Sync Reading Stats and Sync Clippings, shown there when that data is turned on under What to Sync, upload only stats or only clippings without touching reading positions; after a one-time catch-up they send only books changed since the last sync.
+- Render publisher drop caps, bordered and shaded blocks, preserved whitespace, and more CSS selectors in EPUBs; scalable fonts also support mixed sizes within a line (CrossPoint #3891).
+- Install and edit interface languages from SD files, including community languages, with English fallback for missing translations. Browser translation editors and release downloads use an automatically generated, versioned English template and compatibility catalog.
+- Choose a UI Font on ESP32-S3 devices to display missing characters in book titles and filenames while retaining the built-in font for supported text.
+- Install, update, and remove EPUB hyphenation packs from SD; English remains built in, and book layouts refresh when their packs change.
+- Show the current chapter title under the book title in the reader menu on button devices and in the X4 Pro pull-down drawer; the drawer tightens its spacing to keep the handle on screen in landscape.
+- Tighten or widen Word Spacing with a -4 to +4 slider and live preview.
+- Adjust Character Spacing from -5 to +5 with a live preview in Reader settings and the in-book Reader Font menu.
+- On touch devices, adjust EPUB text selection with draggable handles and use the floating Look Up and Clip toolbar. Clipping remains available without an installed dictionary.
+- Adds batched folder syncing for book progress, reading stats, and clippings when servers support it
+- Render EPUB headings and CSS font sizes on X3/X4 using available bitmap sizes; optional SD sizes stay within a small memory budget and fall back safely when memory is tight.
+- Choose whether the built-in EPUB upload optimizer removes embedded fonts; removal is on by default and can be remembered in the browser.
+- Render EPUB fieldsets as outlined boxes with padding, honoring publisher border styles and continuing across pages.
+- Show a one-time What's New screen after updating, with a one-click Update for an outdated language pack; reopen it anytime in Settings → System → Release Notes.
+- Choose a download folder for each OPDS server on the device or web portal, with options to use the shared default or SD root.
+- Choose a sync server type and custom authentication headers; compatible servers can receive ISBN, ASIN, and series metadata when sharing metadata is enabled.
+- Swipe left on File Browser, Library list, and bookmark rows to reveal a delete button, with confirmation before removal (adapted from Uri Tauber, CrossPoint #3712).
+- Fill missing characters throughout the UI, including translated menu labels and dialogs, using the selected UI Font while preserving built-in characters and the reading font.
+
+- Assign Rotate Page 180° to Power, Home, front-button long presses, and button chords as well as side buttons, from device or web settings.
+
+### Fixed
+
+- Show book and chapter titles in any script in the reader status bars when a UI Font is selected on ESP32-S3 readers, including right after waking or restarting into a book.
+- Show book titles and filenames in any script in confirmation and option popups (such as "Delete? 三体.epub") when a UI Font is selected on ESP32-S3 readers, instead of missing-character boxes.
+- KOReader progress sync now lands on the right page in EPUBs whose chapters contain HTML comments (for example Kobo-converted books), instead of jumping dozens of pages ahead.
+- Keep font upload and delete feedback visible while scrolling on the web portal, including mobile, and prevent older notification timers from hiding newer messages (adapted from CrossPoint #3984).
+
+- Keep web dialogs open when a text-selection drag ends outside the dialog, while preserving backdrop clicks and upload-in-progress protection (adapted from Crestwave, CrossPoint #3931).
+- Normalize new web-upload filenames to composed Unicode (NFC), including duplicate checks, so accented filenames remain accessible across platforms (adapted from serialx, CrossPoint #3961).
+- Explain OPDS feed failures caused by credentials, withheld credentials across origins, server errors, or no response (adapted from Marco Rojas, CrossPoint #3872).
+- Sync accurate KOReader positions for bare body text and nested div/span content, skip whitespace-only anchors, and keep chapter-end progress in real text (CrossPoint #3923).
+- Complete missing translations in all 27 community languages, use concise UI labels, and support complete built-in language tables without increasing offset-table size.
+- Reduce SD-font cache allocations while preserving kerning and dictionary ligatures, including failed kerning loads (adapted from serialx, CrossPoint #3831 and #3838).
+- Resolve EPUB3 series refinements by collection ID even when interleaved or declared out of order, and refresh stale book/library metadata (series parser adapted from jadehawk, CrossPoint #3804).
+- Keep button-keyboard tips steady when text becomes empty or non-empty, and hide tips when they cannot fit above the keys (CrossPoint #3863).
+- Preserve initial publisher spacing on long EPUB paragraphs without repeating it during incremental layout (CrossPoint #3875).
+- Improve low-memory EPUB layout and image handling: limit temporary memory for long text runs, retry image sizing with a lower-memory fallback, and refresh the reader when background image checks finish (YACP 4bfcfb4).
+- Make large and interrupted downloads more reliable: complete large WebDAV files, safely resume or restart interrupted book and font downloads, and reduce memory use for large HTTPS transfers. On X3/X4, free OPDS catalog memory during book downloads and restore the same browsing position when finished or cancelled, keeping slow-download cancellation stable under low memory.
+- Hide EPUB section-break rules when the publisher suppresses their borders, avoiding duplicate ornaments.
+- Translate reading statistics, stats tracking controls, and the Minimal Stats theme label into Polish.
+- Dictionary lookup now recognizes French words with contracted prefixes, such as l’histoire and qu’après.
+- Page-turn shortcuts no longer crash at the end of an EPUB or while a chapter is loading.
+- Preserve EPUB image colors and gray detail in Dark Mode, including repeated page redraws.
+- Hide the Cover Grid theme from web settings on devices without PSRAM, matching the device settings menu.
+- Apply KOReader or Nearby progress using each book’s render-mode cache, and return to the same File Browser or Library view after context-menu sync.
+- Prevent redraw races during screen setup, Calibre upload naming, and OPDS catalog navigation; settings popups with short notes no longer freeze the screen.
+- Prevent a suppressed TXT menu-button release from opening the menu again.
+- Capture serial screenshots consistently and preserve pre-crash logs while restarting.
+- Keep transfer workflows responsive: USB waits yield to background tasks, and Nearby transfers and firmware downloads avoid full-card free-space scans while incomplete writes still fail safely.
+- Remove incomplete File Transfer uploads after SD write failures so they can be retried.
+- Preserve the previous file when a WebDAV replacement fails, and report settings-save failures in the web portal.
+- Keep daily, manual, and clockless reading-stat backups separately, and prune numbered backups in the correct order after 999.
+- KOReader-only sync servers no longer end every sync with "extra upload failed"; stats and clippings show "Requires CrossPoint Sync" instead.
+- Show full-width Forget and Cancel buttons after a saved Wi-Fi network fails to connect on button devices, with Cancel selected by default below Forget.
+- Keep the Auto Page Turn interval in the bottom reader status bar, preserving book and chapter titles in the top bar.
+- Keep side-button hints inside calibrated screen edges in landscape.
+- Fix ESP32 firmware builds failing to compile hyphenation pack installation and updates.
+- On button devices in landscape, the reader menu's font, font size, alignment, spacing, and screen margin controls now show the live text preview in a full-height column beside the controls instead of a strip too short to show any text.
+- Give touch-device line/word spacing and screen margin previews more room with labels beside the sliders and shorter drawers.
+- Give the reader spacing and screen-margin sliders more breathing room above the button hints.
+- Measure the top margin in global screen-margin previews from the bottom of the header bar, removing the extra gap.
+- Display the "Sleeping..." toast on sleep.
+- Retry a saved Wi-Fi network found by scanning after the initial automatic connection fails, before asking you to select a network.
+- Restore Loading feedback for slow book opens, including cached books, after a 300 ms delay between loading stages; quick opens stay quiet.
+- Smart sync only looks up remote progress under the configured Document Matching method, so a position saved for a different version of the file can no longer move you to the wrong place.
+- Remove unused button-hint space from Progress Sync screens on touch devices, including landscape.
+- Keep words intact across text chunks in long EPUB paragraphs, including non-Latin text and combining marks (#844).
+- Keep touch selection advancing onto the next page when a held finger drifts slightly around the final word.
+- Add a touch Select button when choosing the Nearby File Transfer receive folder, including empty folders (#850).
+- Keep KOReader sync positions inside chapter wrappers deep in long chapters by resolving them before Wi-Fi starts; failed mapping no longer uploads a guessed path (#853).
+- Honor EPUB heading and text sizes with installed `.cpfont` sizes on ESP32-S3 readers.
+- Center EPUB chapter ornaments inside publisher-styled figures and preserve their spacing beneath chapter titles.
+- Use fonts embedded in EPUBs on ESP32-S3 readers, with Off, Ignore Body Font, and All Text modes in global Reader → Font Options below TTF Rendering (when available) and each book’s Font menu below Reader Font.
+- Preserve publisher centering and alignment for image-only EPUB paragraphs when reader text alignment is overridden (#856).
+- Preserve the selected SD reader font when font details temporarily cannot load, and free Download Fonts catalog memory before restoring it (#855).
+- Preserve fine detail when fitting oversized high-color BMP sleep wallpapers and boot images by averaging pixels before dithering.
+- Use GitHub Releases for font downloads in builds without a configured custom font host.
+- Make Chapter Progress Percentage available in both reader status-bar slot pickers and web settings (#859).
+- Restore bottom-edge swipe up to Home outside books on touch devices, including X4 Pro; ordinary list swipes still scroll and reader gestures stay unchanged.
+- Accept percentage-only sync positions from compatible servers, including for optimized EPUBs.
+- Keep serial logs flowing after low-power USB interruptions (Sung-jin Brian Hong, CrossPoint #3737), disable tilt page turning for accelerometer-only sensors (Justin Mitchell, CrossPoint `8fc2b66`), and discard image caches when their final write fails (Uri Tauber, CrossPoint #3918).
+- Include currency and letterlike symbols and the minus sign in newly converted latin-ext SD fonts (Stefan VanBuren, CrossPoint #3801).
+- Select the current subchapter when opening EPUB Contents, including chapters with many headings (adapted from Uri Tauber, CrossPoint #3946).
+- Allow EPUB lines to wrap after dashes without adding spaces or splitting dash runs (adapted from Phạm Bình An, CrossPoint #3883).
+- Center footer button hints using their actual font height (Uri Tauber, CrossPoint #3865).
+- Avoid extra temporary allocations when navigating Home’s cover grid (adapted from Sung-jin Brian Hong, CrossPoint #3848).
+- Clear the retained sleep image when X3 wakes to Home without a restored Quick Resume frame, including with Sunlight Fading Fix enabled.
+- Restore Touch Reader Controls in Settings → Controls → Taps & Gestures so reader touch gestures can be re-enabled on the device after being turned off in the web portal (#871).
+
+- Show all button shortcut settings on the web portal, including option lists too long for the previous response buffer.
+
+### Changed
+
+- SD fonts containing both BMP and supplementary Unicode ranges use less resident lookup-table memory, and TTF fonts validate faster while preserving font integrity checks.
+- English is the only built-in interface language. Other languages are included in a separate release download and installed through Language settings.
+- Display → Hide Battery % is replaced by the Battery option in each status bar's settings; existing choices carry over.
+- Home appears faster after waking, closing a book, or leaving a menu by reducing the number of screen refreshes.
+- Dictionary lookups and cover thumbnail generation respond sooner.
+- Index, open, and resume large EPUBs faster with larger SD writes, quicker SD font preparation (especially for CJK books), and faster chapter, image, and stylesheet discovery. Percentage jumps no longer scan every preceding chapter.
+- Monochrome covers and sleep images decode faster while preserving image quality. Large custom sleep and boot images skip rows that are not shown, and oversized boot images are dithered at screen size, matching sleep images.
+- Avoid writing reading-percentage caches while browsing Home, Library, or sleep screens.
+- Refresh Library cover grids once after missing covers are prepared, keeping input checks between covers.
+- Skip text anti-aliasing on EPUB pages without text and avoid copying optimized images twice when they already match the display size.
+- Settings → System → KOReader Sync is now Sync Server, grouped into account, What to Sync, and Sync Options sections.
+- Reading Stats and Clippings sync stay off until you turn them on under What to Sync. Servers that cannot receive them are detected when you authenticate.
+- Rename sync actions to Sync Book and Sync Folder to reflect stats and clippings support, and File Transfer → Sync Stats to Nearby Stats Sync. Upload Stats becomes Sync Books and follows your What to Sync choices; the Reading Stats page's sync button uploads reading stats only.
+- Every sync result, including a successful single-book sync, lists overall stats, reading stats, and clippings as Done, OFF, or Not supported.
+- Syncing from Reading Stats inside a book returns to that book afterwards instead of Home.
+- Use consistent labels for cover options, date/time syncing, shortcuts, and status messages, including "Loading..." across loading screens.
+- Sync Behavior's Ask every time is now Ask on conflicts: every sync uploads without asking when the server has no position for the book, reports Already synced when positions match, and asks only when they differ.
+- On CrossPoint Sync servers, each CrossInk reader now sends reading progress under its own device id instead of one shared id, so the server can tell your readers apart. Other KOSync servers still receive the shared id.
+- Changing Document Matching on the reader or the web settings page now warns first: books get new ids, so the next Sync Books or Sync Folder checks every book again.
+- Sync Books and Sync Folder stay on one screen with the current book, a progress bar, and the running counts, instead of flashing a screen for every book. Failed books no longer stop the sync: the final screen lists each one with what failed ("Progress sync failed", "Stats sync failed", or "Clippings sync failed") and why. Use Up and Down to scroll a long list. In Ask on conflicts, choices wait until every book is done and are then shown one after another.
+- Sync Book on a single book shows which part failed with the book's title underneath and a result line for its progress, reading stats, and clippings.
+- Reduce repeated SD reads when opening EPUBs, browsing Library rows, and preserving reading position through layout changes; reuse temporary TXT indexing scratch without retaining it while reading.
+- Exclude unused Arduino libraries and Bluetooth/Zigbee components from tuned firmware builds (adapted from Uri Tauber, CrossPoint #3857).
+- Install SD languages and hyphenation packs on PSRAM-equipped readers with small factory data partitions, including X4 Pro, using an SD cache loaded into PSRAM. Startup reuses an open cache file for sequential validation reads. The bootloader, partition table, and firmware slots remain unchanged.
+
 ## [v1.6.1] - 2026-10-03
 
 ### Added
@@ -35,6 +174,8 @@
 - The on-screen keyboard now uses wider outlined keys with clearer spacing on touch and button devices.
 - Long status titles shorten faster when they do not fit the screen.
 - Leaving an EPUB or TXT reader releases rebuildable font buffers for other screens.
+- Global reader spacing and margin controls now show a live text preview on touch and button devices; the font preview also includes the Latin sample text.
+- Font previews now separate the sample text from the font name with a horizontal line.
 - Menu buttons now follow the device layout: Left/Right switch tabs and Up/Down select rows in reader menus and global settings.
 - The KOReader Sync progress choice now shows remote and local progress as clear cards with large percentages, progress bars, and an "Ahead" marker on the further position.
 - Saving unchanged reading statistics and session state avoids unnecessary SD card writes.
@@ -50,6 +191,7 @@
 
 ### Fixed
 
+- Touch keyboards keep up with faster typing by polling during screen updates and avoiding extra key-highlight redraws.
 - File Transfer choices no longer appear preselected when opened on a touch device.
 - EPUB paragraphs now inherit first-line indentation from HTML and body styles while retaining paragraph-level overrides.
 - Saved clipping lists now show a scrollbar when more clippings are available below the visible rows.
@@ -75,6 +217,12 @@
 - Changing global font or page layout settings from the pull-down panel on touch devices now updates the open book when it inherits those settings.
 - KOReader authentication now rejects unexpectedly large server responses to avoid crashes.
 - EPUBs rewritten with alternate XML namespace prefixes now open normally instead of jumping straight to End of Book.
+- Global font previews load all letters and punctuation in the Latin sample instead of showing missing-character diamonds.
+- Touch keyboard key hit-testing no longer waits for a screen refresh on devices with TTF support.
+- Touch keyboards show consistent brief key feedback while keeping fast typing responsive.
+- Server connection errors during manual stats uploads no longer appear as Wi-Fi failures.
+- Folder progress sync follows the global Smart or Ask setting and rebuilds missing book metadata instead of silently skipping saved progress.
+- Skip a failed book during folder sync and continue with the remaining books, with failed books counted in the summary.
 - Carousel Home screen reuses cached cover artwork after reading and prepares other positions only when viewed, while keeping progress, reading time, and menu choices current.
 - Sleep entry skips unnecessary pauses. PSRAM devices show independent sleep screens before saving reader progress, and Direct grayscale images skip an unused decode.
 - Renaming books in the web portal preserves reading progress, stats, bookmarks, clippings, reader settings, and cached content.
@@ -110,6 +258,7 @@
 - Support the second X4 Classic display panel variant.
 - The frontlight drawer stays within the screen at large UI scales.
 - Nested EPUB paragraphs and blocks keep inherited bold and italic styles.
+- Sync Progress from the File Browser shows one loading notice and returns to the same folder and selection.
 - Keep saved clock and date status-bar positions when the clock is temporarily unavailable at startup.
 - Stay in Settings if there is not enough memory to open TTF Rendering.
 - Translate month names in Library date headings and device dates.

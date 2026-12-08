@@ -10,6 +10,7 @@
 #include <cstdio>
 
 #include "CrossPointSettings.h"
+#include "FilenameFontSystem.h"
 #include "MappedInputManager.h"
 #include "activities/ActivityManager.h"
 #include "activities/RenderLock.h"
@@ -17,6 +18,7 @@
 #include "activities/settings/SettingsActivity.h"
 #include "components/DrawerHandle.h"
 #include "components/HeaderDate.h"
+#include "components/ReaderBookSummary.h"
 #include "components/TouchHeaderBackButton.h"
 #include "components/UITheme.h"
 #include "components/UIThemeTokens.h"
@@ -71,6 +73,10 @@ FrontlightPanelActivity::FrontlightPanelActivity(GfxRenderer& renderer, MappedIn
 
 void FrontlightPanelActivity::onEnter() {
   Activity::onEnter();
+  if (context.activeReaderBook) {
+    RenderLock lock(*this);
+    filenameFontSystem.ensureLoaded(renderer);
+  }
 
   // The HAL is the live source of truth; SETTINGS only mirrors it for boot.
   brightness = Frontlight.brightness();
@@ -242,7 +248,7 @@ void FrontlightPanelActivity::openGlobalSettings() {
 }
 
 void FrontlightPanelActivity::openSyncDialog() {
-  static constexpr std::array<StrId, 3> OPTIONS = {StrId::STR_SYNC_PROGRESS, StrId::STR_NEARBY_POSITION_SYNC,
+  static constexpr std::array<StrId, 3> OPTIONS = {StrId::STR_SYNC_BOOK, StrId::STR_NEARBY_POSITION_SYNC,
                                                    StrId::STR_SEND_NEARBY_BOOK};
   drawerState.syncDialogOpen = true;
   const bool canSyncBookProgress = FsHelpers::hasEpubExtension(context.bookPath);
@@ -363,19 +369,17 @@ void FrontlightPanelActivity::loop() {
 }
 
 Rect FrontlightPanelActivity::homeButtonRect() const {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  return Rect{renderer.getScreenWidth() - HEADER_BUTTON_WIDTH, metrics.topPadding, HEADER_BUTTON_WIDTH,
-              TouchHeaderBackButton::height(metrics, mappedInput)};
+  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
+  return Rect{header.x + header.width - HEADER_BUTTON_WIDTH, header.y, HEADER_BUTTON_WIDTH, header.height};
 }
 
 int FrontlightPanelActivity::computePanelBottom() {
   // Mirror buildPanelScreen's takeTop/spacer sequence so the frame, content
   // margin, and dismiss threshold land on the same edge.
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const auto tokens = uiThemeTokens(uiTarget);
   const int16_t lh = uiTarget.lineHeight(tokens.bodyText.font);
-  int y = metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput);
-  if (showsBookProgress()) y += metrics.tabBarHeight;
+  int y = TouchHeaderBackButton::contentTop(renderer, mappedInput);
+  showChapterLine = showsBookProgress() && !context.bookDetails.chapter.empty();
   if (context.showReaderDetails) {
     const int16_t titleLh = uiTarget.lineHeight(tokens.titleText.font);
     y += tokens.spaceLg * 2;
@@ -389,9 +393,6 @@ int FrontlightPanelActivity::computePanelBottom() {
     const auto sheet = frontlightSheetProps();
     return y + DrawerHandle::bandHeight(sheet);
   }
-  panelRowHeight = tokens.rowHeight;
-  panelSpaceSm = tokens.spaceSm;
-  panelSpaceLg = tokens.spaceLg;
   // The warmth row adds one row, its label line, and one gap of each size.
   const int warmthRows = static_cast<int>(Frontlight.hasColorTemperature());
   const int rowCount = 2 + warmthRows;
@@ -401,16 +402,28 @@ int FrontlightPanelActivity::computePanelBottom() {
   const auto safe = uiTarget.deviceContext().safeArea;
   const int maxBottom = renderer.getScreenHeight() - safe.bottom;
   const auto bottom = [&] {
-    return y + rowCount * panelRowHeight + warmthRows * lh + largeGapCount * panelSpaceLg +
+    return y + bookSummaryHeight() + rowCount * panelRowHeight + warmthRows * lh + largeGapCount * panelSpaceLg +
            smallGapCount * panelSpaceSm + ACTION_BAR_HEIGHT + DrawerHandle::bandHeight(sheet);
   };
-  // Preserve Large text, the action bar, and the close handle. Spend less on
-  // blank spacing first, then on the two-line list padding these single-line
-  // controls inherited from the shared theme.
-  while (bottom() > maxBottom && panelSpaceLg > 2) --panelSpaceLg;
-  while (bottom() > maxBottom && panelSpaceSm > 2) --panelSpaceSm;
   const int minRowHeight = std::max<int>(tokens.minTouchSize, lh);
-  while (bottom() > maxBottom && panelRowHeight > minRowHeight) --panelRowHeight;
+  const auto fit = [&] {
+    panelRowHeight = tokens.rowHeight;
+    panelSpaceSm = tokens.spaceSm;
+    panelSpaceLg = tokens.spaceLg;
+    // Preserve Large text, the action bar, and the close handle. Spend less on
+    // blank spacing first, then on the two-line list padding these single-line
+    // controls inherited from the shared theme.
+    while (bottom() > maxBottom && panelSpaceLg > 2) --panelSpaceLg;
+    while (bottom() > maxBottom && panelSpaceSm > 2) --panelSpaceSm;
+    while (bottom() > maxBottom && panelRowHeight > minRowHeight) --panelRowHeight;
+  };
+  fit();
+  // The chapter line is the only optional content; give it up before the
+  // handle would be pushed off screen.
+  if (bottom() > maxBottom && showChapterLine) {
+    showChapterLine = false;
+    fit();
+  }
   return std::min(bottom(), maxBottom);
 }
 
@@ -420,11 +433,12 @@ void FrontlightPanelActivity::prepareReaderDetailsLayout() {
   const auto tokens = uiThemeTokens(uiTarget);
   const int16_t sideInset = static_cast<int16_t>(tokens.spaceLg * 2);
   const int width = std::max<int>(1, renderer.getScreenWidth() - sideInset * 2);
-  readerTitleLines =
-      renderer.wrappedText(UI_12_FONT_ID, context.bookDetails.title.c_str(), width, 2, EpdFontFamily::BOLD);
+  readerTitleLines = renderer.wrappedText(renderer.filenameFontId(uiScaleSpec().titleFontId),
+                                          context.bookDetails.title.c_str(), width, 2, EpdFontFamily::BOLD);
 }
 
 void FrontlightPanelActivity::drawReaderDetails(fui::Screen<20>& screen) {
+  FilenameUiFontScope fonts(uiTarget, renderer);
   const auto& theme = screen.theme();
   const fui::Insets sideInset{0, static_cast<int16_t>(theme.spaceLg * 2), 0, static_cast<int16_t>(theme.spaceLg * 2)};
   screen.spacer(static_cast<int16_t>(theme.spaceLg * 2));
@@ -444,8 +458,8 @@ void FrontlightPanelActivity::drawReaderDetails(fui::Screen<20>& screen) {
   body.align = fui::TextAlign::Center;
   const int16_t bodyLh = screen.target().lineHeight(body.font);
   if (subtitle[0] != '\0') {
-    const std::string visible =
-        renderer.truncatedText(UI_10_FONT_ID, subtitle, screen.body().width - sideInset.left - sideInset.right);
+    const std::string visible = renderer.truncatedText(renderer.filenameFontId(uiScaleSpec().bodyFontId), subtitle,
+                                                       screen.body().width - sideInset.left - sideInset.right);
     screen.target().text(screen.takeTop(bodyLh, theme.spaceLg).inset(sideInset), visible.c_str(), body);
   }
 
@@ -460,7 +474,6 @@ void FrontlightPanelActivity::panelScreen(UiApp::ScreenType& screen, void* user)
 }
 
 void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
-  const auto& metrics = UITheme::getInstance().getMetrics();
   const auto& theme = screen.theme();
   const fui::SheetProps sheet = frontlightSheetProps();
   const fui::Rect sheetRect{0, 0, static_cast<int16_t>(renderer.getScreenWidth()), static_cast<int16_t>(panelBottom)};
@@ -471,8 +484,7 @@ void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
   drawerHandleRect = DrawerHandle::registerTap(screen.frame(), sheetContent, sheet, ACTION_DISMISS);
   const int16_t bottomInset = static_cast<int16_t>(renderer.getScreenHeight() - sheetContent.bottom());
   screen.setContentMarginFromScreen(
-      fui::Insets{static_cast<int16_t>(metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput) +
-                                       (showsBookProgress() ? metrics.tabBarHeight : 0)),
+      fui::Insets{static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput) + bookSummaryHeight()),
                   0, bottomInset, 0});
 
   const fui::Rect actionBar = screen.takeBottom(ACTION_BAR_HEIGHT);
@@ -550,9 +562,7 @@ void FrontlightPanelActivity::buildPanelScreen(UiApp::ScreenType& screen) {
 }
 
 void FrontlightPanelActivity::drawHeader() {
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const int headerHeight = TouchHeaderBackButton::height(metrics, mappedInput);
-  const Rect header{0, metrics.topPadding, renderer.getScreenWidth(), headerHeight};
+  const Rect header = TouchHeaderBackButton::headerRect(renderer, mappedInput);
 
   char date[32] = {};
   const char* title = context.showReaderDetails ? "" : tr(STR_FRONTLIGHT);
@@ -562,7 +572,7 @@ void FrontlightPanelActivity::drawHeader() {
     titleFontId = UI_10_FONT_ID;
   } else if (context.activeReaderBook && !context.bookTitle.empty()) {
     title = context.bookTitle.c_str();
-    titleFontId = UI_10_FONT_ID;
+    titleFontId = renderer.filenameFontId(UI_10_FONT_ID);
   } else if (formatHeaderDateText(date, sizeof(date))) {
     title = date;
     titleFontId = UI_10_FONT_ID;
@@ -604,17 +614,22 @@ bool FrontlightPanelActivity::showsBookProgress() const {
   return context.activeReaderBook && !context.showReaderDetails && !context.bookDetails.title.empty();
 }
 
+const char* FrontlightPanelActivity::bookSummaryChapter() const {
+  return showChapterLine ? context.bookDetails.chapter.c_str() : nullptr;
+}
+
+int FrontlightPanelActivity::bookSummaryHeight() const {
+  return showsBookProgress() ? ReaderBookSummary::height(renderer, bookSummaryChapter()) : 0;
+}
+
 void FrontlightPanelActivity::drawBookProgress() {
   if (!showsBookProgress()) return;
-  const auto& metrics = UITheme::getInstance().getMetrics();
-  const int y = metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput);
-  const Rect row{0, y, renderer.getScreenWidth(), metrics.tabBarHeight};
+  const int y = TouchHeaderBackButton::contentTop(renderer, mappedInput);
   char progress[96];
   formatReaderBookProgress(progress, sizeof(progress), context.bookDetails.chapterPage,
                            context.bookDetails.chapterPageCount, context.bookDetails.chapterPageCountEstimated,
                            context.bookDetails.progressPercent);
-  GUI.drawSubHeader(renderer, row, progress);
-  renderer.drawLine(row.x, row.y + row.height - 1, row.x + row.width - 1, row.y + row.height - 1, 1, true);
+  ReaderBookSummary::draw(renderer, Rect{0, y, renderer.getScreenWidth(), 0}, bookSummaryChapter(), progress);
 }
 
 void FrontlightPanelActivity::addStepSlider(UiApp::ScreenType& screen, const fui::Rect& row, const uint8_t value,
@@ -648,7 +663,7 @@ void FrontlightPanelActivity::render(RenderLock&&) {
   // clearScreen — same as the theme popups draw over the current frame.
   panelBottom = computePanelBottom();
   uiReady = false;
-  app.render();
+  renderUiApp(app, uiTarget);
   uiReady = true;
   drawHeader();
   drawBookProgress();
@@ -658,3 +673,15 @@ void FrontlightPanelActivity::render(RenderLock&&) {
 
   renderer.displayBuffer();
 }
+
+#ifdef SIMULATOR
+freeink::ui::Rect FrontlightPanelActivity::simulatorQuickActionRect(const int index) const {
+  freeink::ui::Interaction hit;
+  for (int y = simulatorActionBarTop; y < renderer.getScreenHeight(); y += 4) {
+    for (int x = 0; x < renderer.getScreenWidth(); x += 4) {
+      if (app.hitPublished(x, y, ACTION_QUICK, hit) && hit.value == index) return hit.rect;
+    }
+  }
+  return {};
+}
+#endif

@@ -170,25 +170,74 @@ ReadingStatsDate readDate(const uint8_t* data, const int offset) {
 
 }  // namespace
 
+bool BookReadingStats::peekCompleted(const std::string& cachePath) { return peekListInfo(cachePath).completed; }
+
+BookReadingStats::ListInfo BookReadingStats::peekListInfo(const std::string& cachePath) {
+  ListInfo info;
+  // Same order as openStatsFileForRead(), including an interrupted save's
+  // .tmp/.bak files, but read in place instead of renamed.
+  const std::string current = cachePath + "/" + statsFileNameForVersion(STATS_FILE_VERSION);
+  const std::string candidates[] = {current, current + ".tmp", current + ".bak",
+                                    cachePath + "/" + statsFileNameForVersion(PREVIOUS_VERSIONED_STATS_FILE_VERSION),
+                                    cachePath + "/" + LEGACY_STATS_FILE_NAME};
+  for (size_t i = 0; i < sizeof(candidates) / sizeof(candidates[0]); ++i) {
+    if (!Storage.exists(candidates[i].c_str())) continue;
+    FsFile f;
+    if (!Storage.openFileForRead("STATS", candidates[i], f)) return info;
+    uint8_t data[STATS_FILE_SIZE] = {};
+    const size_t fileSize = f.fileSize();
+    const int n = f.read(data, STATS_FILE_SIZE);
+    f.close();
+    const bool complete = n >= 0 && static_cast<size_t>(n) == fileSize;
+    // Every format keeps the session count at bytes 1-2 and reading seconds at
+    // bytes 3-6; every format since V2
+    // keeps the completed flag at byte 11 (V1 had none).
+    const bool known = complete && ((n == STATS_FILE_SIZE_V1 && data[0] == STATS_FILE_VERSION_V1) ||
+                                    (n == STATS_FILE_SIZE_V2 && data[0] == STATS_FILE_VERSION_V2) ||
+                                    (n == STATS_FILE_SIZE_V3 && data[0] == STATS_FILE_VERSION_V3) ||
+                                    (n == STATS_FILE_SIZE_V4 && data[0] == STATS_FILE_VERSION_V4) ||
+                                    (n == STATS_FILE_SIZE && data[0] == STATS_FILE_VERSION));
+    // A partial temp file falls through to the older backup, as in load().
+    if (i == 1 && !(known && n == STATS_FILE_SIZE)) continue;
+    if (!known) return info;
+    info.sessionCount = readLe16(data, 1);
+    info.totalReadingSeconds = readLe32(data, 3);
+    info.completed = n > STATS_FILE_SIZE_V1 && data[11] != 0;
+    return info;
+  }
+  return info;
+}
+
 BookReadingStats BookReadingStats::load(const std::string& cachePath) {
   BookReadingStats stats;
+  loadForUpload(cachePath, stats);
+  return stats;
+}
+
+bool BookReadingStats::loadForUpload(const std::string& cachePath, BookReadingStats& stats) {
+  stats = {};
   FsFile f;
   if (!openStatsFileForRead(cachePath, f)) {
-    return stats;
+    return false;
   }
   uint8_t data[STATS_FILE_SIZE] = {};
+  const size_t fileSize = f.fileSize();
   const int n = f.read(data, STATS_FILE_SIZE);
   f.close();
+  if (n < 0 || static_cast<size_t>(n) != fileSize) {
+    LOG_ERR("STATS", "Incomplete or oversized stats snapshot");
+    return false;
+  }
 
   if (n == STATS_FILE_SIZE_V1 && data[0] == STATS_FILE_VERSION_V1) {
     readCommonStats(data, stats);
-    return stats;
+    return true;
   }
 
   if (n == STATS_FILE_SIZE_V2 && data[0] == STATS_FILE_VERSION_V2) {
     readCommonStats(data, stats);
     stats.isCompleted = data[11] != 0;
-    return stats;
+    return true;
   }
 
   if (n == STATS_FILE_SIZE_V3 && data[0] == STATS_FILE_VERSION_V3) {
@@ -196,20 +245,20 @@ BookReadingStats BookReadingStats::load(const std::string& cachePath) {
     stats.isCompleted = data[11] != 0;
     stats.avgSecondsPerForwardPage = readLe16(data, 12);
     stats.paceSampleCount = readLe16(data, 14);
-    return stats;
+    return true;
   }
 
   if (n != STATS_FILE_SIZE && n != STATS_FILE_SIZE_V4) {
     LOG_DBG("STATS", "Stats missing or version mismatch, starting fresh");
-    return stats;
+    return false;
   }
   if (n == STATS_FILE_SIZE_V4 && data[0] != STATS_FILE_VERSION_V4) {
     LOG_DBG("STATS", "Stats missing or version mismatch, starting fresh");
-    return stats;
+    return false;
   }
   if (n == STATS_FILE_SIZE && data[0] != STATS_FILE_VERSION) {
     LOG_DBG("STATS", "Stats missing or version mismatch, starting fresh");
-    return stats;
+    return false;
   }
   readCommonStats(data, stats);
   stats.isCompleted = data[11] != 0;
@@ -229,7 +278,7 @@ BookReadingStats BookReadingStats::load(const std::string& cachePath) {
   if (n == STATS_FILE_SIZE) {
     stats.estimatedTimeLeftSeconds = readLe32(data, 69);
   }
-  return stats;
+  return true;
 }
 
 void BookReadingStats::recordForwardPageRead(uint32_t seconds) {

@@ -40,14 +40,14 @@ inline constexpr std::array<StrId, CrossPointSettings::QUICK_ACTION_SLOT_ACTION_
     StrId::STR_PAGE_TURN,
     StrId::STR_FORCE_REFRESH,
     StrId::STR_CHANGE_FONT,
-    StrId::STR_TOGGLE_GUIDE_DOTS,
-    StrId::STR_TOGGLE_FOCUS_READING,
+    StrId::STR_GUIDE_READING,
+    StrId::STR_FOCUS_READING,
     StrId::STR_TOGGLE_BOOKMARK,
-    StrId::STR_SYNC_PROGRESS,
+    StrId::STR_SYNC_BOOK,
     StrId::STR_MARK_FINISHED,
     StrId::STR_READING_STATS,
     StrId::STR_SCREENSHOT_BUTTON,
-    StrId::STR_CYCLE_PAGE_TURN,
+    StrId::STR_AUTO_TURN_INTERVAL_SECONDS,
     StrId::STR_FILE_TRANSFER,
     StrId::STR_TILT_PAGE_TURN,
     StrId::STR_READER_DARK_MODE,
@@ -61,11 +61,13 @@ inline constexpr std::array<StrId, CrossPointSettings::QUICK_ACTION_SLOT_ACTION_
 
 // Shared display order for shortcut pickers. The values remain the persisted
 // SHORT_PWRBTN IDs; only their presentation order is centralized here.
-inline constexpr std::array<CrossPointSettings::SHORT_PWRBTN, 32> shortcutActionOrder = {
+inline constexpr std::array<CrossPointSettings::SHORT_PWRBTN, 35> shortcutActionOrder = {
     CrossPointSettings::IGNORE,
     CrossPointSettings::SLEEP,
     CrossPointSettings::PAGE_TURN,
     CrossPointSettings::PREVIOUS_PAGE,
+    CrossPointSettings::SELECT_CHAPTER,
+    CrossPointSettings::ROTATE_FLIP,
     CrossPointSettings::TOGGLE_BOOKMARK,
     CrossPointSettings::READING_STATS,
     CrossPointSettings::MARK_FINISHED,
@@ -93,6 +95,7 @@ inline constexpr std::array<CrossPointSettings::SHORT_PWRBTN, 32> shortcutAction
     CrossPointSettings::QUICK_LOCK,
     CrossPointSettings::TOGGLE_FRONTLIGHT,
     CrossPointSettings::TOGGLE_TOUCHSCREEN,
+    CrossPointSettings::BACK_HOME,
     CrossPointSettings::HOME_READER,
 };
 
@@ -101,12 +104,13 @@ inline bool supportsTiltPageTurn() { return halTiltSensor.isAvailable(); }
 inline bool isActionAvailable(const uint8_t action) {
   if (action == CrossPointSettings::READING_STATS && !SETTINGS.shouldTrackReadingStats()) return false;
   if (action == CrossPointSettings::PREVIOUS_PAGE || action == CrossPointSettings::NEARBY_POSITION_SYNC ||
-      action == CrossPointSettings::LIBRARY)
+      action == CrossPointSettings::LIBRARY || action == CrossPointSettings::SELECT_CHAPTER ||
+      action == CrossPointSettings::ROTATE_FLIP)
     return true;
   if (action == CrossPointSettings::QUICK_ACTIONS || action == CrossPointSettings::QUICK_LOCK) return true;
   if (action == CrossPointSettings::TOGGLE_FRONTLIGHT) return Frontlight.present();
   if (action == CrossPointSettings::TOGGLE_TOUCHSCREEN) return gpio.hasTouch();
-  if (action == CrossPointSettings::HOME_READER) return !gpio.hasTouch();
+  if (action == CrossPointSettings::HOME_READER || action == CrossPointSettings::BACK_HOME) return true;
   if (action < CrossPointSettings::QUICK_ACTION_SLOT_ACTION_COUNT) {
     return action != CrossPointSettings::TOGGLE_TILT_PAGE_TURN || supportsTiltPageTurn();
   }
@@ -116,8 +120,8 @@ inline bool isActionAvailable(const uint8_t action) {
 // Quick Lock needs a single physical shortcut to unlock. Quick Actions opens
 // this same menu, so neither belongs in a menu slot.
 inline bool isQuickActionSlotActionAvailable(const uint8_t action) {
-  return action != CrossPointSettings::QUICK_LOCK && action != CrossPointSettings::QUICK_ACTIONS &&
-         isActionAvailable(action);
+  return action != CrossPointSettings::ROTATE_FLIP && action != CrossPointSettings::QUICK_LOCK &&
+         action != CrossPointSettings::QUICK_ACTIONS && isActionAvailable(action);
 }
 
 inline StrId actionLabel(const uint8_t action) {
@@ -132,6 +136,9 @@ inline StrId actionLabel(const uint8_t action) {
   if (action == CrossPointSettings::NEARBY_POSITION_SYNC) return StrId::STR_NEARBY_POSITION_SYNC;
   if (action == CrossPointSettings::LIBRARY) return StrId::STR_LIBRARY;
   if (action == CrossPointSettings::HOME_READER) return StrId::STR_HOME_READER;
+  if (action == CrossPointSettings::BACK_HOME) return StrId::STR_BACK_HOME;
+  if (action == CrossPointSettings::SELECT_CHAPTER) return StrId::STR_SELECT_CHAPTER;
+  if (action == CrossPointSettings::ROTATE_FLIP) return StrId::STR_ROTATE_FLIP;
   return StrId::STR_HOME_BUTTON_LOCK;
 }
 

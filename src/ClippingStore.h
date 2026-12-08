@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "sync/SyncPending.h"
+
 inline constexpr size_t CLIPPING_CHAPTER_TITLE_MAX = 48;
 // Clipping text lives on the SD card rather than in every in-memory clipping
 // record. Match the reader's bounded selection-text budget so previews retain
@@ -25,6 +27,10 @@ inline uint32_t clippingWordLayoutSignature(const uint32_t readerLayoutSignature
   signature *= 16777619U;
   return signature == 0 ? 1 : signature;
 }
+
+// Legacy values were millis()/1000 (at most one 32-bit millisecond wrap).
+// Zero is the wire/storage sentinel for an unknown calendar creation date.
+inline constexpr uint32_t clippingUnixTimestamp(uint32_t saved) { return saved >= 946684800U ? saved : 0; }
 
 struct Clipping {
   uint16_t spineIndex = 0;
@@ -80,9 +86,26 @@ class ClippingStore {
                         uint16_t startWordIndex, uint16_t endWordIndex, uint16_t wordCount, const char* chapterTitle,
                         uint16_t paragraphIndex, const std::string& text, uint16_t tableSelection,
                         uint32_t layoutSignature);
-  bool removeClippingAt(size_t index);
+  // Store a clipping received from the sync server, keeping its creation time
+  // and position fields. Text and offsets in `record` are replaced from `text`.
+  AddResult addSyncedClipping(const Clipping& record, const std::string& text);
+  // `recordDeletion` marks a user deletion so the next sync removes it from the
+  // server too. Rollbacks and deletions that came from the server pass false.
+  bool removeClippingAt(size_t index, bool recordDeletion = false);
   bool saveToFile();
-  void clearAll();
+  void clearAll(bool recordDeletions = false);
+
+  // Deletions waiting to be sent to the sync server, one per line as
+  // "<16-hex id> <8-hex text key>". Stored outside the clippings directory so
+  // book listings never mistake it for a clipping file.
+  struct PendingDeletion {
+    char id[17] = {};
+    uint32_t key = 0;
+  };
+  static bool readPendingDeletions(const std::string& filePath, std::vector<PendingDeletion>& out);
+  static bool clearPendingDeletions(const std::string& filePath);
+  // Identity and text key of a saved clipping, as used by sync.
+  bool clippingSyncKeys(size_t index, char (&id)[17], uint32_t& key) const;
 
   bool hasClippings() const { return !clippings.empty(); }
   size_t clippingCount() const { return clippings.size(); }
@@ -94,8 +117,17 @@ class ClippingStore {
   bool readClippingPreview(size_t index, std::string& out) const;
   bool readClippingText(const Clipping& clipping, std::string& out) const;
 
+  // Read a single saved record for upload without loading the book's full index.
+  // Missing files/end of records are successful with done=true; corrupt data fails.
+  static bool readForUpload(const std::string& filePath, size_t ordinal, Clipping& clipping, std::string& text,
+                            bool& done);
   static bool hasAnyClippings();
   static bool getAllClippedBooks(std::vector<ClippedBookEntry>& out);
+  enum class ClippedBookStep : uint8_t { Book, Skip, Done, Error };
+  // Streams the clippings folder one file per call, with no list in RAM and no
+  // handle held between calls. `position` starts at 0 and is advanced here.
+  // Book: an EPUB with saved clippings that still exists at `bookPath`.
+  static ClippedBookStep nextClippedEpub(uint64_t& position, std::string& bookPath);
   static void deleteForFilePath(const std::string& filePath, const std::string& bookType);
   static bool migrateForFilePath(const std::string& oldFilePath, const std::string& newFilePath,
                                  const std::string& title, const std::string& author, const std::string& bookType);
@@ -115,9 +147,14 @@ class ClippingStore {
   std::string bookAuthor;
   std::string storeFilePath;
   bool dirty = false;
+  // Queues the book for the next Sync Clippings, once per load.
+  SyncPending::SessionMarker pendingSync;
 
+  AddResult appendRecord(Clipping clipping, const std::string& text);
+  bool appendPendingDeletion(const Clipping& clipping) const;
+  static void movePendingDeletions(const std::string& oldStorePath, const std::string& newStorePath);
   bool readFromFile();
-  bool readFromFile(const std::string& path, std::vector<Clipping>& out) const;
+  bool readFromFile(const std::string& path, std::vector<Clipping>& out, size_t onlyIndex = SIZE_MAX) const;
   bool writeToFile(const std::string* replacementText = nullptr, size_t replacementIndex = SIZE_MAX,
                    const std::string* sourcePathOverride = nullptr);
 };

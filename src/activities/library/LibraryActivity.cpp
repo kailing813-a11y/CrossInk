@@ -20,10 +20,13 @@
 #include <cstdlib>
 #include <functional>
 
+#include "CrossPointState.h"
+#include "FilenameFontSystem.h"
 #include "activities/home/BookActions.h"
 #include "activities/home/FileBrowserActionActivity.h"
 #include "activities/home/RecentBookProgress.h"
 #include "activities/library/LibrarySettingsActivity.h"
+#include "activities/library/SuggestBookActivity.h"
 #include "activities/reader/BookReadingStats.h"
 #include "activities/reader/EpubReaderActivity.h"
 #include "activities/util/ConfirmationActivity.h"
@@ -34,11 +37,14 @@
 #include "components/UiAppHelpers.h"
 #include "components/icons/libraryIcons.h"
 #include "components/icons/listIcons.h"
+#include "sync/BookSyncFile.h"
+#include "sync/SyncPending.h"
 
 namespace fui = freeink::ui;
 
 namespace {
 constexpr fui::ActionId ACTION_ROW = 1;
+constexpr fui::ActionId ACTION_DELETE = 3;
 constexpr fui::ActionId ACTION_CONTROL = 2;
 constexpr unsigned long LONG_PRESS_MS = 1000;
 constexpr unsigned long ACTION_FEEDBACK_MS = 1000;
@@ -88,10 +94,18 @@ LibraryActivity::LibraryActivity(GfxRenderer& renderer, MappedInputManager& mapp
       app(uiTarget, uiTarget.deviceContext()) {}
 
 void LibraryActivity::onEnter() {
+  {
+    RenderLock lock(*this);
+    filenameFontSystem.ensureLoaded(renderer);
+  }
+
   pendingInput.clear();
   inputOverflow = false;
   touchTracking = false;
   confirmLongPressCaptured = false;
+  PendingOverlayResume resume;
+  const bool restoreSyncReturn = APP_STATE.pendingOverlayResume.origin == PendingOverlayOrigin::Library &&
+                                 APP_STATE.consumePendingOverlayResume(resume);
   {
     RenderLock lock;
     Activity::onEnter();
@@ -108,7 +122,13 @@ void LibraryActivity::onEnter() {
                ? static_cast<Sort>(SETTINGS.librarySortMethod)
                : Sort::RecentlyRead;
     descending = SETTINGS.librarySortDescending != 0;
+    if (restoreSyncReturn) {
+      if (resume.tab <= static_cast<uint8_t>(Sort::Genre)) sort = static_cast<Sort>(resume.tab);
+      descending = resume.pane != 0;
+      query = std::move(resume.libraryQuery);
+    }
     app.on(ACTION_ROW, &LibraryActivity::onRowEvent, this);
+    app.on(ACTION_DELETE, &LibraryActivity::onDeleteEvent, this);
     app.on(ACTION_CONTROL, &LibraryActivity::onControlEvent, this);
     app.setScreen(&LibraryActivity::listScreen, this);
     // The index survives a firmware reflash, but its first boot reconciliation
@@ -130,6 +150,17 @@ void LibraryActivity::onEnter() {
     refreshIndexIfNeeded();
     initialScanPending = false;
     resetViewport();
+    if (restoreSyncReturn && rowCount() > 0) {
+      selection = std::clamp<int>(resume.selectedIndex, CONTROL_COUNT, CONTROL_COUNT + rowCount() - 1);
+      topIndex = std::clamp<int>(resume.scrollPosition, 0, rowCount() - 1);
+      listNav.selected = selection - CONTROL_COUNT;
+      listNav.top = topIndex;
+      // Touch lists hide selection, so reset()'s first-build follow would
+      // otherwise discard the restored scroll position.
+      listNav.followOnBuild = false;
+      gridPageStart = ((selection - CONTROL_COUNT) / GRID_PAGE_SIZE) * GRID_PAGE_SIZE;
+      loadGridProgress();
+    }
     ignoreConfirmRelease = mappedInput.isPressed(MappedInputManager::Button::Confirm);
     requestUpdate();
   }
@@ -172,13 +203,8 @@ void LibraryActivity::refreshIndexIfNeeded(const bool showScanning) {
   applyFilter();
 }
 
-bool LibraryActivity::rebuildIndex(const bool showScanning) {
-  if (sort == Sort::RecentlyRead) {
-    library::invalidateLibraryIndex();
-    if (RECENT_BOOKS.pruneMissing()) RECENT_BOOKS.saveToFile();
-    refreshIndexIfNeeded();
-    return true;
-  }
+// Writes a fresh index to the card. Leaves `index` closed; callers reopen it.
+bool LibraryActivity::scanCard(const bool showScanning) {
   uiReady = false;
   index.close();
   if (showScanning) drawScanScreen(tr(STR_LIBRARY_SCANNING));
@@ -198,6 +224,17 @@ bool LibraryActivity::rebuildIndex(const bool showScanning) {
     ignoreBackRelease = mappedInput.isPressed(MappedInputManager::Button::Back);
   }
   if (scanFailed) LOG_ERR("LIB", "Library scan failed; retaining the previous index");
+  return !scanFailed;
+}
+
+bool LibraryActivity::rebuildIndex(const bool showScanning) {
+  if (sort == Sort::RecentlyRead) {
+    library::invalidateLibraryIndex();
+    if (RECENT_BOOKS.pruneMissing()) RECENT_BOOKS.saveToFile();
+    refreshIndexIfNeeded();
+    return true;
+  }
+  scanCard(showScanning);
   if (!index.open(library::libraryIndexPath())) {
     // A failed one-time upgrade leaves the previous index on the card. Keep
     // its books readable while the next visit retries the rebuild.
@@ -329,7 +366,7 @@ library::SortOrder LibraryActivity::indexOrder() const {
 const char* LibraryActivity::sortLabel() const {
   switch (sort) {
     case Sort::Title:
-      return tr(STR_LIBRARY_TITLE);
+      return tr(STR_TITLE);
     case Sort::AuthorLast:
       return tr(STR_LIBRARY_AUTHOR_LAST_NAME);
     case Sort::AuthorFirst:
@@ -547,6 +584,7 @@ void LibraryActivity::applyFilter() {
 }
 
 void LibraryActivity::resetViewport() {
+  swipeDelete.close();
   selection = rowCount() || !mappedInput.hasTouchHardware() ? CONTROL_COUNT : 3;
   showSelection = !mappedInput.hasTouchHardware();
   topIndex = 0;
@@ -560,6 +598,7 @@ void LibraryActivity::resetViewport() {
 }
 
 void LibraryActivity::reloadAfterBookAction() {
+  swipeDelete.close();
   refreshIndexIfNeeded(true);
   selection = std::min(selection, std::max(CONTROL_COUNT, CONTROL_COUNT + rowCount() - 1));
   listNav.selected = selection - CONTROL_COUNT;
@@ -588,6 +627,7 @@ void LibraryActivity::openDialog(std::unique_ptr<Activity>&& child, ActivityResu
     confirmLongPressCaptured = false;
     uiReady = false;
     handler(result);
+    finishedCache.clear();
     requestUpdate();
   });
 }
@@ -602,7 +642,7 @@ void LibraryActivity::openBook(const int row) {
 
 void LibraryActivity::openSortPicker(const int selectedIndex) {
   static constexpr StrId choices[] = {StrId::STR_LIBRARY_DATE_ADDED,
-                                      StrId::STR_LIBRARY_TITLE,
+                                      StrId::STR_TITLE,
                                       StrId::STR_LIBRARY_AUTHOR_LAST_NAME,
                                       StrId::STR_LIBRARY_AUTHOR_FIRST_NAME,
                                       StrId::STR_LIBRARY_RECENTLY_OPENED,
@@ -642,13 +682,50 @@ void LibraryActivity::openSortPicker(const int selectedIndex) {
 }
 
 void LibraryActivity::openMenu() {
-  static constexpr StrId choices[] = {StrId::STR_SEARCH, StrId::STR_SETTINGS_SHORT, StrId::STR_LIBRARY_RESCAN};
-  actionPopup.show(StrId::STR_MENU, choices, 3, 0, [this](const int selected) {
+  static constexpr StrId choices[] = {StrId::STR_SEARCH, StrId::STR_SUGGEST_BOOK, StrId::STR_SETTINGS_SHORT,
+                                      StrId::STR_LIBRARY_RESCAN};
+  actionPopup.show(StrId::STR_MENU, choices, 4, 0, [this](const int selected) {
     if (selected == 0) openSearch();
-    if (selected == 1) openSettings();
-    if (selected == 2) refreshLibrary();
+    if (selected == 1) openSuggestion();
+    if (selected == 2) openSettings();
+    if (selected == 3) refreshLibrary();
   });
   requestUpdate();
+}
+
+// Touch header overflow (the vertical ellipsis): touch layouts have no Menu key.
+void LibraryActivity::openOverflowMenu() {
+  static constexpr StrId choices[] = {StrId::STR_SUGGEST_BOOK, StrId::STR_SETTINGS_SHORT};
+  actionPopup.setDismissOnOutsideTouchDown(true);
+  actionPopup.show(StrId::STR_MENU, choices, 2, 0, [this](const int selected) {
+    if (selected == 0) openSuggestion();
+    if (selected == 1) openSettings();
+  });
+  requestUpdate();
+}
+
+void LibraryActivity::openSuggestion() {
+  // Suggestions draw from the whole index, which the Recently Opened view does
+  // not keep current. Scan first when the card has changed.
+  if (library::libraryIndexNeedsRefresh() || !Storage.exists(library::libraryIndexPath())) {
+    if (!scanCard(true) && scanCancelledThisVisit) {
+      refreshIndexIfNeeded();
+      requestUpdate();
+      return;
+    }
+  }
+  // Real SD hardware allows one open reader per file; the suggestion screen
+  // opens the index itself.
+  index.close();
+  openDialog(makeUniqueNoThrow<SuggestBookActivity>(renderer, mappedInput), [this](const ActivityResult& result) {
+    const auto* picked = std::get_if<FilePathResult>(&result.data);
+    if (!result.isCancelled && picked && !picked->path.empty()) {
+      app.clearTapFlash();
+      onSelectBook(picked->path);
+      return;
+    }
+    refreshIndexIfNeeded();
+  });
 }
 
 void LibraryActivity::openSearch() {
@@ -686,7 +763,7 @@ void LibraryActivity::activateControl(const int control) {
   app.clearTapFlash();
   if (control == 0) refreshLibrary();
   if (control == 1) openSearch();
-  if (control == 2) openSettings();
+  if (control == 2) openOverflowMenu();
   if (control == 3) openSortPicker();
   if (control == 4) {
     descending = !descending;
@@ -697,6 +774,17 @@ void LibraryActivity::activateControl(const int control) {
     if (gridEnabled()) resetViewport();
     requestUpdate();
   }
+}
+
+void LibraryActivity::onDeleteEvent(const fui::ActionEvent& event, void* user) {
+  auto* self = static_cast<LibraryActivity*>(user);
+  if (event.value < 0 || event.value != self->swipeDelete.index || event.value >= self->rowCount()) return;
+  RecentBook book;
+  if (!self->readBook(event.value, book)) return;
+  self->swipeDelete.close();
+  self->app.clearTapFlash();
+  self->selection = event.value + CONTROL_COUNT;
+  self->promptDeleteBook(book);
 }
 
 void LibraryActivity::onRowEvent(const fui::ActionEvent& event, void* user) {
@@ -771,7 +859,9 @@ void LibraryActivity::latchInput() {
   if (snap.touchReleased)
     queueInput(snap.longPress ? Type::TouchLongPress : Type::TouchRelease, snap.touchX, snap.touchY);
 
-  auto swipe = mappedInput.wasSwipe();
+  MappedInputManager::SwipeDir swipe = MappedInputManager::SwipeDir::None;
+  int swipeX = 0, swipeY = 0, endX = 0, endY = 0;
+  mappedInput.wasSwipeWithPoints(swipe, swipeX, swipeY, endX, endY);
   // Preserve the SDK's tap tolerance. Only a genuine vertical drag past its
   // swipe distance scrolls when it is slower than the flick window.
   if (swipe == MappedInputManager::SwipeDir::None && released && touchTracking && travelY >= DRAG_SCROLL_PX &&
@@ -787,10 +877,10 @@ void LibraryActivity::latchInput() {
       queueInput(Type::SwipeDown);
       break;
     case MappedInputManager::SwipeDir::Left:
-      queueInput(Type::SwipeLeft);
+      queueInput(Type::SwipeLeft, swipeX, swipeY);
       break;
     case MappedInputManager::SwipeDir::Right:
-      queueInput(Type::SwipeRight);
+      queueInput(Type::SwipeRight, swipeX, swipeY);
       break;
     default:
       break;
@@ -848,7 +938,7 @@ void LibraryActivity::loop() {
     handleInput(input);
     return;
   }
-  // Prepare at most one cover between input checks.
+  // Prepare at most one cover between input checks, then repaint the completed page.
   loadGridPageCovers();
 }
 
@@ -881,6 +971,10 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
     snap.longPress = input.type == Type::TouchLongPress;
     snap.touchX = input.x;
     snap.touchY = input.y;
+    if (swipeDelete.dismissTap(app, snap, ACTION_DELETE)) {
+      requestUpdate();
+      return;
+    }
     const auto event = app.route(snap);
     if (app.invalidated()) requestUpdate();
     if (event) {
@@ -912,6 +1006,13 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
                      : input.type == Type::SwipeLeft  ? MappedInputManager::SwipeDir::Left
                      : input.type == Type::SwipeRight ? MappedInputManager::SwipeDir::Right
                                                       : MappedInputManager::SwipeDir::None;
+  if (!gridEnabled() && uiReady &&
+      (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Right)) {
+    swipeDelete.swipe(app, swipe, input.x, input.y, ACTION_ROW);
+    requestUpdate();
+    return;
+  }
+  if (swipe != MappedInputManager::SwipeDir::None) swipeDelete.close();
   if (swipe == MappedInputManager::SwipeDir::Up || swipe == MappedInputManager::SwipeDir::Down ||
       (gridEnabled() &&
        (swipe == MappedInputManager::SwipeDir::Left || swipe == MappedInputManager::SwipeDir::Right))) {
@@ -948,6 +1049,7 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
   }
   const int count = rowCount() + CONTROL_COUNT;
   const auto move = [this](const int next) {
+    swipeDelete.close();
     if (!showSelection) {
       showSelection = true;
       loadGridProgress();
@@ -991,6 +1093,47 @@ void LibraryActivity::handleInput(const LibraryInputBuffer::Event& input) {
   }
 }
 
+bool LibraryActivity::isFinishedRow(const int row) {
+  // Rows are drawn with only the file name (or the full path for recents).
+  if (rowScratch.path.empty() || UITheme::getFileIcon(rowScratch.path) != UIIcon::Book) return false;
+  const bool recentRow = sort == Sort::RecentlyRead;
+  library::ClixRecord record{};
+  uint32_t key = 0;
+  if (recentRow) {
+    key = static_cast<uint32_t>(std::hash<std::string>{}(rowScratch.path));
+  } else {
+    uint64_t pathHash = 0;
+    const uint16_t ordinal = ordinalForRow(row);
+    if (ordinal == UINT16_MAX || !index.readRecord(ordinal, record) || !index.readPathHash(record, pathHash)) {
+      return false;
+    }
+    key = static_cast<uint32_t>(pathHash ^ (pathHash >> 32));
+  }
+  bool finished = false;
+  if (finishedCache.lookup(key, finished)) return finished;
+
+  if (recentRow) {
+    finished = BookActions::isBookCompletedForList(rowScratch.path);
+  } else {
+    std::string fullPath;
+    if (!index.readPath(record, fullPath)) {
+      LOG_ERR("LIB", "Cannot read Library book path");
+      finishedCache.store(key, false);  // log once, not on every render
+      return false;
+    }
+    finished = BookActions::isBookCompletedForList(fullPath);
+  }
+  finishedCache.store(key, finished);
+  return finished;
+}
+
+void LibraryActivity::onFrontlightPanelClosed() {
+  // The panel's Reading Stats page can set or clear a book's finished date.
+  // ActivityManager calls this while it already holds the render lock.
+  finishedCache.clear();
+  requestUpdate();
+}
+
 void LibraryActivity::listScreen(UiApp::ScreenType& screen, void* user) {
   static_cast<LibraryActivity*>(user)->buildListScreen(screen);
 }
@@ -1028,7 +1171,8 @@ void LibraryActivity::provideRow(void* user, const uint16_t row, fui::ListItem& 
       item.subtitle = self->subtitleScratch.c_str();
     }
   }
-  item.icon = listIconFor(UITheme::getFileIcon(self->rowScratch.path), 32);
+  const UIIcon icon = self->isFinishedRow(row) ? UIIcon::BookCheck : UITheme::getFileIcon(self->rowScratch.path);
+  item.icon = listIconFor(icon, 32);
   item.actionValue = static_cast<int16_t>(row);
   if (!SETTINGS.libraryListExpanded) return;
   if (self->sort == Sort::DateAdded) {
@@ -1156,9 +1300,9 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   const auto& metrics = UITheme::getInstance().getMetrics();
   int bounds[4]{};
   renderer.getOrientedViewableTRBL(&bounds[0], &bounds[1], &bounds[2], &bounds[3]);
-  const int16_t headerBottom =
-      static_cast<int16_t>(metrics.topPadding + TouchHeaderBackButton::height(metrics, mappedInput));
-  const int buttonHintsHeight = mappedInput.hasTouchHardware() ? 0 : metrics.buttonHintsHeight;
+  const int16_t headerBottom = static_cast<int16_t>(TouchHeaderBackButton::contentTop(renderer, mappedInput));
+  const int buttonHintsHeight =
+      mappedInput.hasTouchHardware() ? 0 : UITheme::getInstance().getMetrics().buttonHintsHeight;
   screen.setContentMarginFromScreen(fui::Insets{headerBottom, static_cast<int16_t>(bounds[1]),
                                                 static_cast<int16_t>(FOOTER_HEIGHT + buttonHintsHeight + bounds[2]),
                                                 static_cast<int16_t>(bounds[3])});
@@ -1233,6 +1377,8 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.rowProviderCtx = this;
   props.count = static_cast<uint16_t>(rowCount());
   props.selectedIndex = showSelection ? static_cast<int16_t>(selection - CONTROL_COUNT) : -1;
+  const auto reveal = swipeDelete.reveal(ACTION_DELETE);
+  props.reveal = &reveal;
   props.action = ACTION_ROW;
   props.inputMask = fui::InputTouch | fui::InputLongPress;
   props.iconSize = 28;
@@ -1241,14 +1387,17 @@ void LibraryActivity::buildListScreen(UiApp::ScreenType& screen) {
   props.labelText.maxLines = 1;
   props.headerText = screen.theme().bodyText;
   props.headerText.bold = true;
-  props.rtl = (I18N.getLanguage() == Language::AR || I18N.getLanguage() == Language::HE);
+  props.rtl = I18N.isRightToLeft();
   configureUiList(props, screen.theme(), screen.body(), UiListRowType::WithSubtitle);
   props.subtitleText.maxLines = 3;
   listNav.selected = showSelection ? selection - CONTROL_COUNT : -1;
   listNav.top = topIndex;
   listNav.syncToProps(screen.body(), props.rowHeight, props.rowGap, rowCount(), props);
   topIndex = listNav.top;
-  screen.list(props);
+  {
+    FilenameUiFontScope fonts(uiTarget, renderer);
+    screen.list(props);
+  }
 }
 
 void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
@@ -1280,6 +1429,7 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
     const bool hasProgress = gridProgressRow == selectedRow && RecentBookProgress::hasPercent(gridProgress);
     subtitleScratch.clear();
     if (hasProgress) subtitleScratch.assign("  ·  ").append(RecentBookProgress::formatPercent(gridProgress));
+    FilenameUiFontScope fonts(uiTarget, renderer);
     auto style = screen.theme().bodyText;
     style.maxLines = 1;
     // Center the whole title row between the sort divider and the first cover.
@@ -1292,7 +1442,7 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
         hasProgress ? uiTarget.measureText(style.font, subtitleScratch.c_str(), style).width : 0;
     const int16_t titleWidth = std::max<int16_t>(0, textBand.width - suffixWidth);
     const std::string visibleTitle =
-        renderer.truncatedText(uiScaleSpec().bodyFontId, rowScratch.title.c_str(), titleWidth,
+        renderer.truncatedText(renderer.filenameFontId(uiScaleSpec().bodyFontId), rowScratch.title.c_str(), titleWidth,
                                style.bold ? EpdFontFamily::BOLD : EpdFontFamily::REGULAR);
     const int16_t drawnTitleWidth = uiTarget.measureText(style.font, visibleTitle.c_str(), style).width;
     uiTarget.text(fui::Rect{textBand.x, textBand.y, titleWidth, textBand.height}, visibleTitle.c_str(), style);
@@ -1365,11 +1515,15 @@ void LibraryActivity::buildGrid(UiApp::ScreenType& screen) {
 void LibraryActivity::loadGridPageCovers() {
   if (!gridEnabled() || gridCoverWidth <= 0 || gridCoverHeight <= 0 || gridPageStart == loadedGridPageStart) return;
   const int pageEnd = std::min(gridPageStart + GRID_PAGE_SIZE, rowCount());
-  if (nextGridCoverRow < 0) nextGridCoverRow = gridPageStart;
-  if (nextGridCoverRow < pageEnd && loadGridCover(nextGridCoverRow++)) requestUpdate();
+  if (nextGridCoverRow < 0) {
+    nextGridCoverRow = gridPageStart;
+    gridCoverAdded = false;
+  }
+  if (nextGridCoverRow < pageEnd && loadGridCover(nextGridCoverRow++)) gridCoverAdded = true;
   if (nextGridCoverRow >= pageEnd) {
     loadedGridPageStart = gridPageStart;
     nextGridCoverRow = -1;
+    if (gridCoverAdded) requestUpdate();
   }
 }
 
@@ -1424,7 +1578,7 @@ void LibraryActivity::render(RenderLock&&) {
                                   3 * HEADER_CONTROL_SIZE + 2 * HEADER_CONTROL_GAP + headerControlRightInset() + 10);
     else
       GUI.drawHeader(renderer, header, tr(STR_LIBRARY));
-    app.render();
+    renderUiApp(app, uiTarget);
     topIndex = listNav.top;
     if (!listNav.consumeRebuildNeeded()) break;
   }
@@ -1448,8 +1602,12 @@ void LibraryActivity::render(RenderLock&&) {
                             renderer.getScreenHeight() - bounds[2] - buttonHintsHeight -
                                 (FOOTER_HEIGHT + renderer.getLineHeight(SMALL_FONT_ID)) / 2,
                             footer);
-  if (pendingCacheDeletedFeedback) GUI.drawPopup(renderer, tr(STR_BOOK_CACHE_DELETED));
-  renderer.displayBuffer();
+  // drawPopup() refreshes the panel itself; avoid repeating the same frame.
+  if (pendingCacheDeletedFeedback) {
+    GUI.drawPopup(renderer, tr(STR_BOOK_CACHE_DELETED));
+  } else {
+    renderer.displayBuffer();
+  }
 }
 
 void LibraryActivity::promptDeleteBook(const RecentBook& book) {
@@ -1464,6 +1622,9 @@ void LibraryActivity::promptDeleteBook(const RecentBook& book) {
       LOG_ERR("LIB", "Failed to delete file: %s", path.c_str());
       return;
     }
+    // A deleted book has nothing left to upload or pull.
+    SyncPending::removePath(path);
+    BookSyncFile::onDeleted(path);
 
     library::invalidateLibraryIndex();
     // The card changed, so a cancelled scan must not keep showing this book.
@@ -1486,7 +1647,8 @@ void LibraryActivity::promptRemoveBook(const std::string& path, const std::strin
     }
   };
 
-  openDialog(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput, tr(STR_REMOVE_FROM_RECENTS), title,
+  openDialog(makeUniqueNoThrow<ConfirmationActivity>(renderer, mappedInput,
+                                                     std::string(tr(STR_REMOVE_FROM_RECENTS_ACTION)) + "?", title,
                                                      /*ignoreInitialConfirmRelease=*/false),
              std::move(handler));
 }
@@ -1525,6 +1687,18 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                      BookActions::drawToast(renderer, error.c_str());
                    }
                    reloadAfterBookAction();
+                   return;
+                 }
+                 case FileBrowserAction::SyncProgress: {
+                   PendingOverlayResume resume;
+                   resume.origin = PendingOverlayOrigin::Library;
+                   resume.tab = static_cast<uint8_t>(sort);
+                   resume.pane = descending;
+                   resume.selectedIndex = selection;
+                   resume.scrollPosition = topIndex;
+                   resume.libraryQuery = query;
+                   BookActions::syncProgress(renderer, mappedInput, book.path, std::move(resume));
+                   requestUpdate();
                    return;
                  }
                  case FileBrowserAction::ReadingStats:
@@ -1620,6 +1794,7 @@ void LibraryActivity::showBookActionMenu(const size_t bookIndex, const bool igno
                  case FileBrowserAction::UnpinFavorite:
                  case FileBrowserAction::PinBootFavorite:
                  case FileBrowserAction::UnpinBootFavorite:
+                 case FileBrowserAction::UploadFolderProgress:
                  case FileBrowserAction::SetSleepFolder:
                  case FileBrowserAction::ClearSleepFolder:
                  case FileBrowserAction::ViewBookmarks:

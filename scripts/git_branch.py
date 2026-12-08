@@ -160,13 +160,42 @@ def get_hardware_version(project_dir, pioenv):
     return f'{base_version}{device_suffix}'
 
 
+def inject_download_endpoints(env):
+    # Explicit build configuration only; never read an endpoint from SD/catalogs.
+    for variable, define, scheme in (
+        ('CROSSINK_ASSET_BASE_URL', 'ASSET_DOWNLOAD_BASE_URL', 'https'),
+        ('CROSSINK_FONT_BASE_URL', 'FONT_DOWNLOAD_BASE_URL', 'https?'),
+    ):
+        base = os.environ.get(variable, '')
+        if not base:
+            continue
+        if not re.fullmatch(scheme + r'://[A-Za-z0-9.-]+(?::[0-9]+)?/(?:[A-Za-z0-9_-]+/)*', base):
+            protocols = 'HTTP(S)' if scheme == 'https?' else 'HTTPS'
+            raise ValueError(f'{variable} must be an {protocols} prefix ending in /')
+        env.Append(CPPDEFINES=[(define, '\\\"' + base + '\\\"')])
+
+
 def inject_version(env):
+    inject_download_endpoints(env)
     project_dir = env['PROJECT_DIR']
     pioenv = env['PIOENV']
     # Keep build provenance separate from CROSSINK_VERSION: production versions
     # intentionally omit the source revision, while diagnostics need the base
     # commit and whether the compiled tree had tracked modifications.
+    # Support exports exclude branch-bearing version labels and identify the actual SDK checkout.
+    canonical_version = (
+        get_production_version(project_dir)
+        if os.environ.get('CROSSINK_RELEASE_VERSION') and not os.environ.get('CROSSINK_RC_HASH')
+        else get_crossink_version(project_dir)
+    )
+    if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", canonical_version):
+        canonical_version = "unknown"
+    sdk_sha = run_git_value(os.path.join(project_dir, "freeink-sdk"), ["rev-parse", "HEAD"], "SDK SHA")
+    if not re.fullmatch(r"[0-9a-f]{40}", sdk_sha):
+        sdk_sha = "unknown"
     scoped = [
+        ('CROSSINK_SUPPORT_VERSION', f'\\"{canonical_version}\\"'),
+        ('CROSSINK_SDK_SHA', f'\\"{sdk_sha}\\"'),
         ('CROSSINK_GIT_SHA', f'\\"{get_git_short_sha(project_dir)}\\"'),
         ('CROSSINK_GIT_DIRTY', f'\\"{get_git_dirty(project_dir)}\\"'),
     ]
