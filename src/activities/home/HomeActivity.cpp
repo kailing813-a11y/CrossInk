@@ -37,8 +37,8 @@
 #include "RecentBooksStore.h"
 #include "SavedItemsHomeActivity.h"
 #include "activities/anki/AnkiReviewActivity.h"
-#include "anki/AnkiQueue.h"
 #include "activities/library/SuggestBookActivity.h"
+#include "anki/AnkiQueue.h"
 #include "components/UITheme.h"
 #include "components/themes/dashboard/DashboardTheme.h"
 #include "components/themes/lyra/LyraCarouselTheme.h"
@@ -2435,15 +2435,14 @@ void HomeActivity::onSuggestBookOpen() {
     LOG_ERR("HOME", "Cannot allocate Suggest a Book");
     return;
   }
-  startActivityForResult(std::move(suggestion),
-                         [this](const ActivityResult& result) {
-                           const auto* picked = std::get_if<FilePathResult>(&result.data);
-                           if (!result.isCancelled && picked && !picked->path.empty()) {
-                             onSelectBook(picked->path);
-                             return;
-                           }
-                           requestUpdate();
-                         });
+  startActivityForResult(std::move(suggestion), [this](const ActivityResult& result) {
+    const auto* picked = std::get_if<FilePathResult>(&result.data);
+    if (!result.isCancelled && picked && !picked->path.empty()) {
+      onSelectBook(picked->path);
+      return;
+    }
+    requestUpdate();
+  });
 }
 
 void HomeActivity::onAnkiReviewOpen() {

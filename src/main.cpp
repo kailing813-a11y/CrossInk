@@ -91,7 +91,6 @@ inline esp_sleep_wakeup_cause_t esp_sleep_get_wakeup_cause() { return ESP_SLEEP_
 #include "MappedInputManager.h"
 #include "OpdsServerStore.h"
 #include "RecentBooksStore.h"
-#include "FilenameFontSystem.h"
 #include "SdCardFontSystem.h"
 #include "SilentRestart.h"
 #include "activities/Activity.h"

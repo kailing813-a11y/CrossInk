@@ -443,8 +443,9 @@ void SuggestBookActivity::render(RenderLock&&) {
   anotherRect = Rect{};
 
   if (state != State::Ready || !current.valid) {
-    renderer.drawCenteredText(UI_10_FONT_ID, renderer.getScreenHeight() / 2,
-                              I18N.get(state == State::NoIndex ? StrId::STR_SUGGEST_NO_INDEX : StrId::STR_SUGGEST_NO_BOOKS));
+    renderer.drawCenteredText(
+        UI_10_FONT_ID, renderer.getScreenHeight() / 2,
+        I18N.get(state == State::NoIndex ? StrId::STR_SUGGEST_NO_INDEX : StrId::STR_SUGGEST_NO_BOOKS));
     if (!touch) {
       const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), "", "", "");
       GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
@@ -479,8 +480,8 @@ void SuggestBookActivity::render(RenderLock&&) {
   drawDetails(coverRect.y + coverRect.height + SECTION_GAP, questionY - SECTION_GAP / 2);
 
   if (!touch) {
-    const auto labels = mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), "",
-                                              tr(STR_SUGGEST_ANOTHER));
+    const auto labels =
+        mappedInput.mapLabels(mappedInput.withBackArrow(tr(STR_BACK)), tr(STR_OPEN), "", tr(STR_SUGGEST_ANOTHER));
     GUI.drawButtonHints(renderer, labels.btn1, labels.btn2, labels.btn3, labels.btn4);
   }
   renderer.displayBuffer();

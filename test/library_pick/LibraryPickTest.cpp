@@ -216,9 +216,7 @@ library::PickEngagement engaged(uint16_t sessions, uint8_t rank = library::PickE
 }
 }  // namespace
 
-TEST(LibraryPickTest, NeverOpenedBooksKeepTheirWeight) {
-  EXPECT_EQ(library::engagementWeight(256, engaged(0)), 256);
-}
+TEST(LibraryPickTest, NeverOpenedBooksKeepTheirWeight) { EXPECT_EQ(library::engagementWeight(256, engaged(0)), 256); }
 
 TEST(LibraryPickTest, RecentBooksRiseOnlyOnceReturnedTo) {
   EXPECT_EQ(library::engagementWeight(256, engaged(1, 3)), 256);
@@ -232,9 +230,7 @@ TEST(LibraryPickTest, RecentBookWithoutStatsIsNeutral) {
   EXPECT_EQ(library::engagementWeight(256, engaged(0, 5)), 256);
 }
 
-TEST(LibraryPickTest, MostRecentBookIsNotBoosted) {
-  EXPECT_EQ(library::engagementWeight(256, engaged(9, 0)), 256);
-}
+TEST(LibraryPickTest, MostRecentBookIsNotBoosted) { EXPECT_EQ(library::engagementWeight(256, engaged(9, 0)), 256); }
 
 TEST(LibraryPickTest, OpenedBooksOutsideRecentsFade) {
   EXPECT_EQ(library::engagementWeight(256, engaged(1)), 64);

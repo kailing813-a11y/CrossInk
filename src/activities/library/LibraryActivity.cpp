@@ -717,16 +717,15 @@ void LibraryActivity::openSuggestion() {
   // Real SD hardware allows one open reader per file; the suggestion screen
   // opens the index itself.
   index.close();
-  openDialog(makeUniqueNoThrow<SuggestBookActivity>(renderer, mappedInput),
-             [this](const ActivityResult& result) {
-               const auto* picked = std::get_if<FilePathResult>(&result.data);
-               if (!result.isCancelled && picked && !picked->path.empty()) {
-                 app.clearTapFlash();
-                 onSelectBook(picked->path);
-                 return;
-               }
-               refreshIndexIfNeeded();
-             });
+  openDialog(makeUniqueNoThrow<SuggestBookActivity>(renderer, mappedInput), [this](const ActivityResult& result) {
+    const auto* picked = std::get_if<FilePathResult>(&result.data);
+    if (!result.isCancelled && picked && !picked->path.empty()) {
+      app.clearTapFlash();
+      onSelectBook(picked->path);
+      return;
+    }
+    refreshIndexIfNeeded();
+  });
 }
 
 void LibraryActivity::openSearch() {

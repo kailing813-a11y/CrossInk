@@ -312,7 +312,7 @@ class ParagraphStreamer final : public Print {
   // Tag name accumulation. TAG_DECL covers <!...> and <?...?> markup, which is
   // never an element: <!DOCTYPE>, <?xml?>, and the start of comments.
   enum TagParseState { TAG_IDLE, TAG_IN_NAME, TAG_ATTRS, TAG_DECL } tagState = TAG_IDLE;
-  int declLen = 0;     // bytes seen after "<!" (detects "<!--")
+  int declLen = 0;  // bytes seen after "<!" (detects "<!--")
   bool inComment = false;
   int commentDashes = 0;  // consecutive '-' seen inside a comment
   bool tagIsClose = false;

@@ -215,8 +215,9 @@ ClippingStore::AddResult ClippingStore::addSyncedClipping(const Clipping& record
   Clipping clipping = record;
   clipping.resolvedLayoutBoundaries = 0;
   clipping.chapterTitle[sizeof(clipping.chapterTitle) - 1] = '\0';
-  clipping.chapterTitle[utf8SafeTruncateBuffer(clipping.chapterTitle,
-                                               static_cast<int>(strlen(clipping.chapterTitle)))] = '\0';
+  clipping
+      .chapterTitle[utf8SafeTruncateBuffer(clipping.chapterTitle, static_cast<int>(strlen(clipping.chapterTitle)))] =
+      '\0';
   return appendRecord(std::move(clipping), text);
 }
 
