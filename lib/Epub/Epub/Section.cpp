@@ -1,6 +1,7 @@
 #include "Section.h"
 
 #include <Arduino.h>
+#include <BufferedFile.h>
 #include <FontCacheManager.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -39,17 +40,24 @@ constexpr uint32_t SECTION_CACHE_MAGIC = 0x535843FF;  // bytes: 0xFF, "CXS"
 // v86: Combine external hyphenation identity with incremental paragraph layout fixes.
 // v87: Publisher decorations, whitespace, contextual CSS, and per-word font sizes.
 // v88: Character spacing in the layout identity and cached text blocks.
-constexpr uint8_t SECTION_FILE_VERSION = 88;
+// v89: C3 bitmap heading/CSS sizes change layout and cached font identities.
+// v90: S3 bitmap heading/CSS sizes now participate in layout.
+// v91: Figure containers apply publisher alignment and spacing to chapter ornaments.
+// v94: Fieldset defaults add bordered containers and change page layout.
+// v95: Image-only paragraphs retain publisher alignment independently of prose.
+// v96: Allow line breaks after visible hyphens/dashes without inserting spaces.
+// v97: Keep hyphenated word boundaries closed during justification.
+constexpr uint8_t SECTION_FILE_VERSION = 97;
 // Suspended incremental build: valid pages plus LUTs and a parse-watermark trailer.
 // Change this with layout or payload changes so stale partial pages cannot resume
 // under a different layout contract.
-constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xC9;
-constexpr uint32_t HEADER_SIZE = sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) + sizeof(float) +
-                                 sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) +
-                                 sizeof(bool) + sizeof(uint32_t) + sizeof(bool) + sizeof(uint8_t) + sizeof(bool) +
-                                 sizeof(bool) + sizeof(uint8_t) + sizeof(int8_t) + sizeof(uint8_t) + sizeof(uint16_t) +
-                                 sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
-                                 sizeof(uint32_t) + sizeof(uint32_t);
+constexpr uint8_t SECTION_FILE_PARTIAL_VERSION = 0xD2;
+constexpr uint32_t HEADER_SIZE =
+    4 * sizeof(uint32_t) + sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) + sizeof(uint8_t) + sizeof(int) +
+    sizeof(float) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint16_t) + sizeof(bool) +
+    sizeof(uint32_t) + sizeof(bool) + sizeof(uint8_t) + sizeof(bool) + sizeof(bool) + sizeof(uint8_t) + sizeof(int8_t) +
+    sizeof(uint8_t) + sizeof(uint16_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
+    sizeof(uint32_t) + sizeof(uint32_t);
 constexpr size_t SECTION_HTML_STREAM_CHUNK_SIZE = 8192;
 // One staging buffer per build (not per page) turns a page's hundreds of 1-4
 // byte field writes into a handful of SD writes. Larger fields (a long line's
@@ -141,6 +149,11 @@ Section::Section(Epub& epub, const int spineIndex, GfxRenderer& renderer, const 
 Section::~Section() { suspendBuild(); }
 
 uint32_t Section::onPageComplete(std::unique_ptr<Page> page) {
+  if (publisherFontsEnabled_) {
+    publisherFontFaces_ = renderer.bookFontUsage();
+    publisherLoadedFaces_ = renderer.bookFontLoaded();
+    publisherFaceSignature_ = renderer.bookFontSignature(publisherFontFaces_);
+  }
   if (!ensureBuildFileOpen()) {
     LOG_ERR("SCT", "File not open for writing page %d", builtPageCount_);
     return 0;
@@ -214,20 +227,31 @@ void Section::releaseBuildFile() {
   }
 }
 
+bool Section::writePublisherFontState() {
+  return file.seek(HEADER_SIZE - sizeof(uint32_t) * 9 - sizeof(pageCount)) &&
+         serialization::tryWritePod(file, publisherFontFaces_) &&
+         serialization::tryWritePod(file, publisherFaceSignature_) &&
+         serialization::tryWritePod(file, publisherLoadedFaces_);
+}
+
 bool Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
+  baseLayoutSignature_ = readerRenderSpecSignature(spec);
+  publisherFontsEnabled_ = spec.publisherFonts != PublisherFonts::Off;
+  publisherFontFaces_ = publisherFaceSignature_ = publisherLoadedFaces_ = 0;
   if (!file) {
     LOG_DBG("SCT", "File not open for writing header");
     return false;
   }
-  static_assert(HEADER_SIZE ==
-                    sizeof(SECTION_CACHE_MAGIC) + sizeof(SECTION_FILE_VERSION) + sizeof(spec.fontId) +
-                        sizeof(spec.lineCompression) + sizeof(spec.extraParagraphSpacing) +
-                        sizeof(spec.forceParagraphIndents) + sizeof(spec.paragraphAlignment) +
-                        sizeof(spec.viewportWidth) + sizeof(spec.viewportHeight) + sizeof(spec.hyphenationEnabled) +
-                        sizeof(uint32_t) + sizeof(spec.embeddedStyle) + sizeof(spec.imageRendering) +
-                        sizeof(spec.focusReadingEnabled) + sizeof(spec.guideReadingEnabled) + sizeof(spec.wordSpacing) +
-                        sizeof(spec.characterSpacing) + sizeof(uint8_t) + sizeof(pageCount) + sizeof(uint32_t) +
-                        sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
+  static_assert(HEADER_SIZE == 4 * sizeof(uint32_t) + sizeof(PublisherFonts) + sizeof(SECTION_CACHE_MAGIC) +
+                                   sizeof(SECTION_FILE_VERSION) + sizeof(spec.fontId) + sizeof(spec.lineCompression) +
+                                   sizeof(spec.extraParagraphSpacing) + sizeof(spec.forceParagraphIndents) +
+                                   sizeof(spec.paragraphAlignment) + sizeof(spec.viewportWidth) +
+                                   sizeof(spec.viewportHeight) + sizeof(spec.hyphenationEnabled) + sizeof(uint32_t) +
+                                   sizeof(spec.embeddedStyle) + sizeof(spec.imageRendering) +
+                                   sizeof(spec.focusReadingEnabled) + sizeof(spec.guideReadingEnabled) +
+                                   sizeof(spec.wordSpacing) + sizeof(spec.characterSpacing) + sizeof(uint8_t) +
+                                   sizeof(pageCount) + sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t) +
+                                   sizeof(uint32_t) + sizeof(uint32_t) + sizeof(uint32_t),
                 "Header size mismatch");
   return serialization::tryWritePod(file, SECTION_CACHE_MAGIC) &&
          serialization::tryWritePod(file, SECTION_FILE_VERSION) && serialization::tryWritePod(file, spec.fontId) &&
@@ -247,6 +271,11 @@ bool Section::writeSectionFileHeader(const ReaderRenderSpec& spec) {
          serialization::tryWritePod(file, spec.wordSpacing) &&
          serialization::tryWritePod(file, spec.characterSpacing) &&
          serialization::tryWritePod(file, static_cast<uint8_t>(spec.renderMode)) &&
+         serialization::tryWritePod(file, spec.publisherFonts) &&
+         serialization::tryWritePod(file, spec.publisherFontSignature) &&
+         serialization::tryWritePod(file, publisherFontFaces_) &&
+         serialization::tryWritePod(file, publisherFaceSignature_) &&
+         serialization::tryWritePod(file, publisherLoadedFaces_) &&
          serialization::tryWritePod(file,
                                     pageCount) &&  // Placeholder for page count (will be initially 0, patched later)
          serialization::tryWritePod(file, static_cast<uint32_t>(0)) &&  // Protected image units (patched later)
@@ -313,6 +342,8 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
     uint8_t fileWordSpacing;
     int8_t fileCharacterSpacing;
     uint8_t fileRenderMode;
+    PublisherFonts filePublisherFonts;
+    uint32_t filePublisherFontSignature;
     if (!serialization::tryReadPod(file, fileFontId) || !serialization::tryReadPod(file, fileLineCompression) ||
         !serialization::tryReadPod(file, fileExtraParagraphSpacing) ||
         !serialization::tryReadPod(file, fileForceParagraphIndents) ||
@@ -324,7 +355,8 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
         !serialization::tryReadPod(file, fileFocusReadingEnabled) ||
         !serialization::tryReadPod(file, fileGuideReadingEnabled) ||
         !serialization::tryReadPod(file, fileWordSpacing) || !serialization::tryReadPod(file, fileCharacterSpacing) ||
-        !serialization::tryReadPod(file, fileRenderMode)) {
+        !serialization::tryReadPod(file, fileRenderMode) || !serialization::tryReadPod(file, filePublisherFonts) ||
+        !serialization::tryReadPod(file, filePublisherFontSignature)) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: truncated section header");
       clearCache();
@@ -340,13 +372,29 @@ bool Section::loadSectionFile(const ReaderRenderSpec& spec) {
         spec.embeddedStyle != fileEmbeddedStyle || spec.imageRendering != fileImageRendering ||
         spec.focusReadingEnabled != fileFocusReadingEnabled || spec.guideReadingEnabled != fileGuideReadingEnabled ||
         spec.wordSpacing != fileWordSpacing || spec.characterSpacing != fileCharacterSpacing ||
-        static_cast<uint8_t>(spec.renderMode) != fileRenderMode) {
+        static_cast<uint8_t>(spec.renderMode) != fileRenderMode || spec.publisherFonts != filePublisherFonts ||
+        spec.publisherFontSignature != filePublisherFontSignature) {
       file.close();
       LOG_ERR("SCT", "Deserialization failed: Parameters do not match");
       clearCache();
       return false;
     }
   }
+
+  uint32_t requiredFaces = 0, faceSignature = 0, loadedFaces = 0;
+  if (!serialization::tryReadPod(file, requiredFaces) || !serialization::tryReadPod(file, faceSignature) ||
+      !serialization::tryReadPod(file, loadedFaces) ||
+      !renderer.restoreBookFonts(requiredFaces, loadedFaces, faceSignature)) {
+    file.close();
+    LOG_ERR("SCT", "Publisher font availability changed");
+    clearCache();
+    return false;
+  }
+
+  baseLayoutSignature_ = readerRenderSpecSignature(spec);
+  publisherFontFaces_ = requiredFaces;
+  publisherFaceSignature_ = faceSignature;
+  publisherLoadedFaces_ = loadedFaces;
 
   if (!serialization::tryReadPod(file, pageCount)) {
     file.close();
@@ -672,6 +720,7 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   if (cancelBuild()) {
     cancelled = true;
   } else {
+    visitor.setPublisherFonts(spec.publisherFonts);
     success = visitor.beginParse();
   }
   while (success && !cancelled) {
@@ -760,8 +809,8 @@ bool Section::createSectionFile(const ReaderRenderSpec& spec, const std::functio
   }
 
   // Patch header with final pageCount and all cache lookup-table offsets.
-  if (!file.seek(HEADER_SIZE - sizeof(uint32_t) * 6 - sizeof(pageCount)) ||
-      !serialization::tryWritePod(file, pageCount) || !serialization::tryWritePod(file, protectedImageUnits_) ||
+  if (!writePublisherFontState() || !serialization::tryWritePod(file, pageCount) ||
+      !serialization::tryWritePod(file, protectedImageUnits_) ||
       !serialization::tryWritePod(file, pageIndexOffsets.page) ||
       !serialization::tryWritePod(file, pageIndexOffsets.anchorMap) ||
       !serialization::tryWritePod(file, pageIndexOffsets.paragraph) ||
@@ -1005,6 +1054,7 @@ bool Section::startBuild(const ReaderRenderSpec& spec, const SectionBuildOptions
 
   Hyphenator::setPreferredLanguage(epub->getLanguage());
   build_ = std::move(ctx);
+  build_->parser->setPublisherFonts(spec.publisherFonts);
   if (!build_->parser->beginParse()) {
     LOG_ERR("SCT", "Failed to begin incremental section parse");
     lastLayoutAbortedForLowMemory_ = build_->parser->wasLowMemoryAbortTriggered();
@@ -1074,6 +1124,89 @@ std::optional<uint16_t> Section::findAnchor(const std::string& anchor) const {
   // Fall back to the on-disk anchor map: a finalized section, or a partial whose map
   // covers everything up to its watermark (nullopt past it -- build further and retry).
   return getPageForAnchor(anchor);
+}
+
+int Section::getTocIndexForPage(const int page) const {
+  int selected = epub->getTocIndexForSpineIndex(spineIndex);
+  int latestPage = -1;
+  struct TocAnchor {
+    size_t hash;
+    int index;
+  };
+  // Bound scratch space to 512 bytes on C3; anchor text stays in the existing caches.
+  constexpr size_t BATCH_SIZE = 64;
+  auto targets = makeUniqueNoThrow<TocAnchor[]>(BATCH_SIZE);
+  if (!targets) {
+    LOG_ERR("SCT", "OOM: TOC anchor lookup");
+    return selected;
+  }
+  FsFile anchorFile;
+  const ScopedCleanup closeAnchors{[&anchorFile] { anchorFile.close(); }};
+  uint16_t anchorCount = 0;
+  std::optional<serialization::BufferedFileReader> anchorReader;
+  uint32_t anchorStart = 0;
+  if (openAnchorMap(anchorFile, anchorCount)) {
+    anchorStart = anchorFile.position();
+    // Reuse one 1 KB buffer across batches and interleaved TOC metadata reads.
+    anchorReader.emplace(anchorFile, 1024);
+  }
+  std::string cachedAnchor;
+  size_t count = 0;
+  const auto considerAnchor = [&](const std::string& anchor, const uint16_t anchorPage, const bool fromDisk) {
+    const size_t hash = std::hash<std::string>{}(anchor);
+    for (size_t i = 0; i < count; ++i) {
+      if (targets[i].hash != hash || epub->getTocItem(targets[i].index).anchor != anchor) continue;
+      const int resolvedPage = fromDisk ? findAnchorDuringBuild(anchor).value_or(anchorPage) : anchorPage;
+      if (resolvedPage <= page &&
+          (resolvedPage > latestPage || (resolvedPage == latestPage && targets[i].index > selected))) {
+        selected = targets[i].index;
+        latestPage = resolvedPage;
+      }
+    }
+  };
+  const auto resolveBatch = [&]() {
+    if (build_ && build_->parser) {
+      for (const auto& [anchor, anchorPage] : build_->parser->getAnchors()) {
+        considerAnchor(anchor, anchorPage, false);
+      }
+    }
+    if (anchorReader && anchorReader->seek(anchorStart)) {
+      for (uint16_t i = 0; i < anchorCount; ++i) {
+        uint16_t anchorPage;
+        uint32_t length = 0;
+        if (anchorReader->read(&length, sizeof(length)) != sizeof(length) ||
+            anchorReader->position() > anchorFile.size() || length > anchorFile.size() - anchorReader->position() ||
+            length > 4096) {
+          LOG_ERR("SCT", "Invalid TOC anchor record");
+          break;
+        }
+        cachedAnchor.resize(length);
+        if (anchorReader->read(cachedAnchor.data(), length) != length ||
+            anchorReader->read(&anchorPage, sizeof(anchorPage)) != sizeof(anchorPage)) {
+          LOG_ERR("SCT", "Truncated TOC anchor record");
+          break;
+        }
+        considerAnchor(cachedAnchor, anchorPage, true);
+      }
+    }
+    count = 0;
+  };
+  const int first = std::max(0, selected);
+  for (int i = first; i < epub->getTocItemsCount(); ++i) {
+    const auto item = epub->getTocItem(i);
+    if (item.spineIndex != spineIndex) continue;
+    if (item.anchor.empty()) {
+      if (page >= 0 && latestPage <= 0) {
+        selected = i;
+        latestPage = 0;
+      }
+    } else {
+      targets[count++] = {std::hash<std::string>{}(item.anchor), i};
+      if (count == BATCH_SIZE) resolveBatch();
+    }
+  }
+  if (count > 0) resolveBatch();
+  return selected;
 }
 
 uint16_t Section::estimatedTotalPages() const {
@@ -1191,8 +1324,8 @@ bool Section::commitBuildFile(const uint8_t version, const uint32_t bytesConsume
   }
 
   // Patch header with the built page count and section offsets...
-  if (!file.seek(HEADER_SIZE - sizeof(uint32_t) * 6 - sizeof(builtPageCount_)) ||
-      !serialization::tryWritePod(file, builtPageCount_) || !serialization::tryWritePod(file, protectedImageUnits_) ||
+  if (!writePublisherFontState() || !serialization::tryWritePod(file, builtPageCount_) ||
+      !serialization::tryWritePod(file, protectedImageUnits_) ||
       !serialization::tryWritePod(file, pageIndexOffsets.page) ||
       !serialization::tryWritePod(file, pageIndexOffsets.anchorMap) ||
       !serialization::tryWritePod(file, pageIndexOffsets.paragraph) ||
@@ -1429,31 +1562,42 @@ std::optional<uint16_t> Section::getCachedPageCount() const {
   return count;
 }
 
-std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) const {
-  FsFile f;
+bool Section::openAnchorMap(FsFile& f, uint16_t& count) const {
   if (!Storage.openFileForRead("SCT", filePath, f)) {
-    return std::nullopt;
+    return false;
   }
 
   const uint32_t fileSize = f.size();
+  uint32_t magic = 0;
+  uint8_t version = 0;
+  if (!serialization::tryReadPod(f, magic) || magic != SECTION_CACHE_MAGIC || !serialization::tryReadPod(f, version) ||
+      (version != SECTION_FILE_VERSION && version != SECTION_FILE_PARTIAL_VERSION))
+    return false;
   if (!f.seek(HEADER_SIZE - sizeof(uint32_t) * 4)) {
-    return std::nullopt;
+    return false;
   }
   uint32_t anchorMapOffset;
   if (!serialization::tryReadPod(f, anchorMapOffset)) {
-    return std::nullopt;
+    return false;
   }
   if (anchorMapOffset == 0 || anchorMapOffset >= fileSize) {
-    return std::nullopt;
+    return false;
   }
 
   if (!f.seek(anchorMapOffset)) {
-    return std::nullopt;
+    return false;
   }
-  uint16_t count;
   if (!serialization::tryReadPod(f, count)) {
-    return std::nullopt;
+    return false;
   }
+  return true;
+}
+
+std::optional<uint16_t> Section::getPageForAnchor(const std::string& anchor) const {
+  FsFile f;
+  const ScopedCleanup closeFile{[&f] { f.close(); }};
+  uint16_t count = 0;
+  if (!openAnchorMap(f, count)) return std::nullopt;
   for (uint16_t i = 0; i < count; i++) {
     std::string key;
     uint16_t page;
@@ -1530,6 +1674,67 @@ std::optional<uint16_t> Section::findParagraphDuringBuild(const uint16_t pIndex)
     }
   }
   return std::nullopt;
+}
+
+std::optional<Section::ParagraphPosition> Section::getParagraphPositionForPage(const uint16_t page) const {
+  if (page >= pageCount) return std::nullopt;
+  FsFile f;
+  bool attemptedOpen = false;
+  bool readable = false;
+  uint32_t lutOffset = 0;
+  uint16_t count = 0;
+  constexpr uint16_t CHUNK_ENTRIES = 64;
+  uint16_t chunk[CHUNK_ENTRIES];  // 128 bytes; bounded independently of chapter length.
+  uint16_t chunkStart = 0;
+  uint16_t chunkCount = 0;
+  const auto readParagraph = [&](const uint16_t at) -> std::optional<uint16_t> {
+    // Partial extension builds may only have rebuilt part of the readable cache.
+    // Preserve the existing per-page preference for the active build's index.
+    if (build_ && at < build_->pageIndex.size()) return build_->pageIndex[at].paragraphIndex;
+    if (!attemptedOpen) {
+      attemptedOpen = true;
+      if (Storage.openFileForRead("SCT", filePath, f)) {
+        const uint32_t size = f.size();
+        readable = f.seek(HEADER_SIZE - sizeof(uint32_t) * 3) && serialization::tryReadPod(f, lutOffset) &&
+                   lutOffset > 0 && lutOffset < size && f.seek(lutOffset) && serialization::tryReadPod(f, count) &&
+                   sizeof(count) + static_cast<uint32_t>(count) * sizeof(uint16_t) <= size - lutOffset;
+        lutOffset += sizeof(count);
+        if (!readable) LOG_ERR("SCT", "Invalid paragraph lookup table");
+      }
+    }
+    if (!readable || at >= count) return std::nullopt;
+    if (at < chunkStart || at >= static_cast<uint32_t>(chunkStart) + chunkCount) {
+      chunkStart = (at / CHUNK_ENTRIES) * CHUNK_ENTRIES;
+      chunkCount = std::min<uint16_t>(CHUNK_ENTRIES, count - chunkStart);
+      const size_t bytes = chunkCount * sizeof(uint16_t);
+      if (!f.seek(lutOffset + static_cast<uint32_t>(chunkStart) * sizeof(uint16_t)) ||
+          f.read(chunk, bytes) != static_cast<int>(bytes)) {
+        LOG_ERR("SCT", "Failed to read paragraph lookup chunk");
+        readable = false;
+        return std::nullopt;
+      }
+    }
+    return chunk[at - chunkStart];
+  };
+  const auto index = readParagraph(page);
+  if (!index) {
+    if (f) f.close();
+    return std::nullopt;
+  }
+  uint16_t start = page;
+  while (start > 0) {
+    const auto previous = readParagraph(start - 1);
+    if (!previous || *previous != *index) break;
+    --start;
+  }
+  uint16_t end = page + 1;
+  while (end < pageCount) {
+    const auto next = readParagraph(end);
+    if (!next || *next != *index) break;
+    ++end;
+  }
+  if (f) f.close();
+  return ParagraphPosition{*index, static_cast<uint16_t>(page - start), static_cast<uint16_t>(end - start)};
 }
 
 std::optional<uint16_t> Section::getParagraphIndexForPage(const uint16_t page) const {

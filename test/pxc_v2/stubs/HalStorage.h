@@ -18,8 +18,10 @@ inline constexpr oflag_t O_RDWR = 1;
 
 struct HostFileData {
   std::vector<uint8_t> bytes;
+  bool failClose = false;
   size_t readCalls = 0;
   size_t seekCalls = 0;
+  size_t readFailAt = std::numeric_limits<size_t>::max();
   size_t failAt = std::numeric_limits<size_t>::max();
 };
 
@@ -37,7 +39,8 @@ class HalFile : public Print {
   int read(void* output, const size_t length) {
     if (!data_) return 0;
     ++data_->readCalls;
-    const size_t readable = std::min(length, data_->bytes.size() - std::min(cursor_, data_->bytes.size()));
+    const size_t end = std::min(data_->bytes.size(), data_->readFailAt);
+    const size_t readable = std::min(length, end - std::min(cursor_, end));
     if (readable > 0) std::copy_n(data_->bytes.data() + cursor_, readable, static_cast<uint8_t*>(output));
     cursor_ += readable;
     return static_cast<int>(readable);
@@ -65,9 +68,10 @@ class HalFile : public Print {
 
   bool sync() const { return static_cast<bool>(data_); }
   bool close() {
+    const bool ok = !data_ || !data_->failClose;
     data_.reset();
     cursor_ = 0;
-    return true;
+    return ok;
   }
   bool isOpen() const { return static_cast<bool>(data_); }
   explicit operator bool() const { return isOpen(); }
@@ -124,6 +128,8 @@ class HalStorage {
 
   size_t readCalls(const std::string& path) const { return files_.at(path)->readCalls; }
   size_t seekCalls(const std::string& path) const { return files_.at(path)->seekCalls; }
+  void failClose(const std::string& path) { files_.at(path)->failClose = true; }
+  void failReadsAt(const std::string& path, size_t offset) { files_.at(path)->readFailAt = offset; }
   void failWritesAt(const std::string& path, size_t offset) { files_.at(path)->failAt = offset; }
   const std::vector<uint8_t>& bytes(const std::string& path) const { return files_.at(path)->bytes; }
   void put(const std::string& path, std::vector<uint8_t> bytes) {

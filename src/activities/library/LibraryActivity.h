@@ -13,6 +13,7 @@
 #include "activities/Activity.h"
 #include "activities/home/FinishedBookCache.h"
 #include "components/OptionPopup.h"
+#include "components/SwipeDeleteRow.h"
 #include "util/ButtonNavigator.h"
 
 class LibraryActivity final : public Activity {
@@ -56,10 +57,11 @@ class LibraryActivity final : public Activity {
   using UiApp = freeink::ui::FreeInkApp<32, 4>;
   freeink::ui::GfxRendererTarget uiTarget;
   UiApp app;
+  SwipeDeleteRow swipeDelete;
   ButtonNavigator buttonNavigator;
   freeink::ui::ListNav listNav;
   OptionPopup actionPopup;
-  library::LibraryIndexFile index;
+  library::LibraryIndexFile index{true};  // Reuse one decoded display row across its labels, icon and group.
   Sort sort = Sort::RecentlyRead;
   bool descending = true;
   int selection = CONTROL_COUNT;
@@ -129,6 +131,7 @@ class LibraryActivity final : public Activity {
   bool isFinishedRow(int row);
 
   static void listScreen(UiApp::ScreenType& screen, void* user);
+  static void onDeleteEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onRowEvent(const freeink::ui::ActionEvent& event, void* user);
   static void onControlEvent(const freeink::ui::ActionEvent& event, void* user);
   static void provideRow(void* user, uint16_t row, freeink::ui::ListItem& item);

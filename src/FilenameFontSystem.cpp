@@ -1,5 +1,6 @@
 #include "FilenameFontSystem.h"
 
+#include <FontFileTypes.h>
 #include <FsHelpers.h>
 #include <GfxRenderer.h>
 #include <HalStorage.h>
@@ -66,8 +67,7 @@ bool FilenameFontSystem::scanFamily(const char* name, SdCardFontFamilyInfo& fami
     const size_t nameLength = entry.getName(scratch->name, sizeof(scratch->name));
     entry.close();
     const size_t length = std::strlen(scratch->name);
-    if (directory || nameLength >= sizeof(scratch->name) - 1 || length < 5 ||
-        strcasecmp(scratch->name + length - 4, ".ttf") != 0)
+    if (directory || nameLength >= sizeof(scratch->name) - 1 || length < 5 || !fontfiles::isScalable(scratch->name))
       continue;
     const int written = std::snprintf(scratch->path, sizeof(scratch->path), "%s/%s", scratch->directory, scratch->name);
     if (written < 0 || static_cast<size_t>(written) >= sizeof(scratch->path)) continue;
@@ -167,6 +167,7 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
 #if CROSSINK_SCALABLE_FONTS
   ScalableFontAccess access;
   const char* wanted = SETTINGS.filenameFallbackFont;
+  if (suspensionCount_) return !wanted[0];
   const bool dirty = dirty_.exchange(false, std::memory_order_acq_rel);
   if (!dirty && std::strcmp(attemptedFamily_, wanted) == 0) return !wanted[0] || regular_ != nullptr;
   release(renderer);
@@ -221,6 +222,22 @@ bool FilenameFontSystem::ensureLoaded(GfxRenderer& renderer) {
   LOG_INF("FNFONT", "Loaded filename fallback %s (%s)", wanted, bold_ ? "regular/bold" : "regular");
 #endif
   return true;
+}
+
+void FilenameFontSystem::suspend(GfxRenderer& renderer) {
+#if CROSSINK_SCALABLE_FONTS
+  ScalableFontAccess access;
+  ++suspensionCount_;
+  release(renderer);
+#endif
+}
+
+void FilenameFontSystem::resume() {
+#if CROSSINK_SCALABLE_FONTS
+  ScalableFontAccess access;
+  if (suspensionCount_) --suspensionCount_;
+  invalidate();
+#endif
 }
 
 uint32_t FilenameFontSystem::fingerprint() const {

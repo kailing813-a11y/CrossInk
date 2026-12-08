@@ -374,11 +374,19 @@ bool GfxRenderer::setFilenameFallback(const int primaryFontId, const int composi
   }
   insertFont(compositeFontId, it->second.withFallbackFonts(regular, bold));
   filenameFontMap_[primaryFontId] = compositeFontId;
+  // Attach to the shared UI family too: every renderer path (including SDK
+  // widgets) then measures and draws the same per-glyph fallback. Reader font
+  // registrations are separate and retain their own glyphs.
+  it->second = it->second.withFallbackFonts(regular, bold);
   return true;
 }
 
 void GfxRenderer::clearFilenameFallbacks() {
-  for (const auto& entry : filenameFontMap_) removeFont(entry.second);
+  for (const auto& entry : filenameFontMap_) {
+    const auto primary = fontMap.find(entry.first);
+    if (primary != fontMap.end()) primary->second = primary->second.withFallbackFonts(nullptr);
+    removeFont(entry.second);
+  }
   filenameFontMap_.clear();
 }
 
@@ -3402,33 +3410,61 @@ void GfxRenderer::setRenderMode(RenderMode mode) {
 }
 
 uint8_t GfxRenderer::getFontPointSize(const int fontId) const {
-#if CROSSINK_SCALABLE_FONTS
   const auto it = fontMap.find(fontId);
   if (it != fontMap.end()) {
+#if CROSSINK_SCALABLE_FONTS
     const auto* data = it->second.getData();
     if (data && data->sizeFamily) return data->pointSize;
-  }
-#else
-  (void)fontId;
 #endif
+    const uint8_t points = it->second.pointSize();
+    return points >= 8 && points <= 44 ? points : 0;
+  }
   return 0;
 }
 
 int GfxRenderer::getFontIdForSize(const int fontId, const uint8_t points) const {
-#if CROSSINK_SCALABLE_FONTS
   if (!points) return fontId;
   const auto it = fontMap.find(fontId);
   if (it == fontMap.end()) return fontId;
-  const auto* base = it->second.getData();
-  if (!base || !base->sizeFamily || base->pointSize == points) return fontId;
-  // Families register their bounded size range before layout/rendering. This
-  // lookup never opens files, mutates the map, or allocates in the render path.
-  for (const auto& font : fontMap) {
-    const auto* data = font.second.getData();
-    if (data && data->sizeFamily == base->sizeFamily && data->pointSize == points) return font.first;
+#if CROSSINK_SCALABLE_FONTS
+  const auto* scalable = it->second.getData();
+  if (scalable && scalable->sizeFamily) {
+    if (scalable->pointSize == points) return fontId;
+    // Families register their bounded size range before layout/rendering. This
+    // lookup never opens files, mutates the map, or allocates in the render path.
+    for (const auto& font : fontMap) {
+      const auto* data = font.second.getData();
+      if (data && data->sizeFamily == scalable->sizeFamily && data->pointSize == points) return font.first;
+    }
+    return fontId;
   }
-#else
-  (void)points;
 #endif
-  return fontId;
+  if (!it->second.sizeFamilyId()) return fontId;
+  const auto& base = it->second;
+  if (base.pointSize() < 8 || base.pointSize() > 44) return fontId;
+  int chosenId = fontId;
+  unsigned distance = 256;
+  uint8_t chosenSize = 0;
+  // Shrinking rounds down when possible; growth picks the nearest installed
+  // bitmap (ties grow). No storage I/O or font allocation happens here.
+  bool foundBelow = false;
+  for (const auto& [id, family] : fontMap) {
+    if (family.sizeFamilyId() != base.sizeFamilyId() || !family.pointSize()) continue;
+    const uint8_t size = family.pointSize();
+    if (points < base.pointSize() && size <= points) {
+      if (!foundBelow || size > chosenSize) {
+        chosenId = id;
+        chosenSize = size;
+      }
+      foundBelow = true;
+    } else if (!foundBelow) {
+      const unsigned delta = std::abs(int(size) - int(points));
+      if (delta < distance || (delta == distance && size > chosenSize)) {
+        chosenId = id;
+        chosenSize = size;
+        distance = delta;
+      }
+    }
+  }
+  return chosenId;
 }

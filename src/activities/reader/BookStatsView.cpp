@@ -24,6 +24,8 @@ constexpr int kStatsButtonHintTopGap = 10;
 constexpr int kStandaloneNoRtcMaxTopCardHeightDivisor = 2;
 constexpr int kStandaloneNoRtcMaxVerticalOffset = 32;
 constexpr int kPerBookRtcTopCardMaxExtra = 84;
+// BookStatsActivity draws page dots just above the button hints, inside the last card's bottom edge.
+constexpr int kPageIndicatorClearance = 14;
 
 struct StatsLayout {
   int headerHeight;
@@ -146,7 +148,7 @@ void drawStatsHeader(GfxRenderer& renderer, const MappedInputManager* mappedInpu
     TouchHeaderBackButton::drawCompact(renderer, title, false, showDate, TouchHeaderBackButton::TITLE_VERTICAL_OFFSET,
                                        showSyncAction ? TouchHeaderBackButton::TRAILING_ACTION_RESERVE : 0);
     if (showSyncAction) {
-      // Touch has no Confirm hint, so Sync All Books sits opposite the back button.
+      // Touch has no Confirm hint, so Sync Reading Stats sits opposite the back button.
       const Rect header = TouchHeaderBackButton::compactHeaderRect(renderer);
       TouchHeaderBackButton::drawTrailingIcon(renderer, header, icon_cloud_upload_32);
       TouchRegistry::getInstance().add(TouchHeaderBackButton::trailingTouchRect(header), BookStatsTouchTarget::SyncAll,
@@ -187,6 +189,14 @@ int globalRtcCardHeightForPerBookRowSpacing(const StatsLayout& layout, const int
   const int perBookDataRowH =
       (perBookRtcTopCardHeight(layout, perBookExtraHeight) - layout.topCardTitleH) / perBookDataRowCount;
   return std::max(layout.globalCardH, layout.topCardTitleH + perBookDataRowH * globalDataRowCount);
+}
+
+// Tightens the top card's rows so the page dots clear the last card. Returns the total height reserved;
+// anything the top card cannot give up comes out of the chart cards instead.
+int pageIndicatorClearance(int& extraTopCardHeight, const bool showPageIndicators) {
+  if (!showPageIndicators) return 0;
+  extraTopCardHeight -= std::min(extraTopCardHeight, kPageIndicatorClearance);
+  return kPageIndicatorClearance;
 }
 
 StatsLayout getStatsLayout(const GfxRenderer& renderer, const MappedInputManager* mappedInput, const bool globalPage,
@@ -349,8 +359,8 @@ void drawPerBookStatsCard(GfxRenderer& renderer, const int x, const int y, const
   renderer.drawRect(x, y, w, h);
   renderer.drawLine(x, y + layout.topCardTitleH, x + w, y + layout.topCardTitleH);
   const std::string visibleTitle =
-      renderer.truncatedText(UI_10_FONT_ID, bookTitle.c_str(), w - 20, EpdFontFamily::BOLD);
-  drawCenteredLabel(renderer, UI_10_FONT_ID, x, w,
+      renderer.truncatedText(renderer.filenameFontId(UI_10_FONT_ID), bookTitle.c_str(), w - 20, EpdFontFamily::BOLD);
+  drawCenteredLabel(renderer, renderer.filenameFontId(UI_10_FONT_ID), x, w,
                     y + (layout.topCardTitleH - renderer.getLineHeight(UI_10_FONT_ID)) / 2, visibleTitle.c_str(), true);
 
   const bool showRtcStats = shouldShowRtcBasedStats();
@@ -588,8 +598,9 @@ void renderPerBookStatsPage(GfxRenderer& renderer, const MappedInputManager* map
     const int compactContentHeight =
         headerHeight + layout.topGap + layout.topCardH + layout.cardGap + timeOfDayH + layout.cardGap + dayOfWeekH;
     const int extraHeight = std::max(0, availableHeight - compactContentHeight);
-    const int extraTopCardHeight = std::min(extraHeight, kPerBookRtcTopCardMaxExtra);
-    const int remainingExtraHeight = extraHeight - extraTopCardHeight;
+    int extraTopCardHeight = std::min(extraHeight, kPerBookRtcTopCardMaxExtra);
+    const int indicatorClearance = pageIndicatorClearance(extraTopCardHeight, showButtonHints);
+    const int remainingExtraHeight = std::max(0, extraHeight - extraTopCardHeight - indicatorClearance);
     const int timeOfDayExtraHeight = (remainingExtraHeight * 4) / 11;
     const int dayOfWeekExtraHeight = remainingExtraHeight - timeOfDayExtraHeight;
     const int timeOfDayCardH = timeOfDayH + timeOfDayExtraHeight;
@@ -682,7 +693,8 @@ void renderGlobalStatsPage(GfxRenderer& renderer, const MappedInputManager* mapp
       const int targetGlobalCardH = globalRtcCardHeightForPerBookRowSpacing(layout, perBookExtraHeight);
       extraTopCardHeight = std::min(extraHeight, std::max(0, targetGlobalCardH - layout.globalCardH));
     }
-    const int remainingExtraHeight = extraHeight - extraTopCardHeight;
+    const int indicatorClearance = pageIndicatorClearance(extraTopCardHeight, showButtonHints);
+    const int remainingExtraHeight = std::max(0, extraHeight - extraTopCardHeight - indicatorClearance);
     const int timeOfDayExtraHeight = (remainingExtraHeight * 4) / 11;
     const int dayOfWeekExtraHeight = remainingExtraHeight - timeOfDayExtraHeight;
     const int timeOfDayCardH = timeOfDayH + timeOfDayExtraHeight;
@@ -799,9 +811,10 @@ void renderEditBookDatesPage(GfxRenderer& renderer, const MappedInputManager* ma
   const int cardW = safe.width - 120;
   const int cardH = std::min(250, contentBottom - cardY);
   const int cardX = safe.x + (safe.width - cardW) / 2;
-  const std::string visibleTitle =
-      renderer.truncatedText(UI_12_FONT_ID, bookTitle.c_str(), safe.width - 80, EpdFontFamily::BOLD);
-  drawCenteredLabel(renderer, UI_12_FONT_ID, safe.x, safe.width, titleY, visibleTitle.c_str(), true);
+  const std::string visibleTitle = renderer.truncatedText(renderer.filenameFontId(UI_12_FONT_ID), bookTitle.c_str(),
+                                                          safe.width - 80, EpdFontFamily::BOLD);
+  drawCenteredLabel(renderer, renderer.filenameFontId(UI_12_FONT_ID), safe.x, safe.width, titleY, visibleTitle.c_str(),
+                    true);
   renderer.drawRect(cardX, cardY, cardW, cardH);
 
   const int sectionGap = std::min(104, cardH - 126);

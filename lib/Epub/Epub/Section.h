@@ -85,6 +85,12 @@ class Section {
   uint32_t partialTotalBytes_ = 0;
   std::string activeBuildTmpSectionPath_;
 
+  uint32_t baseLayoutSignature_ = 0;
+  bool publisherFontsEnabled_ = false;
+  uint32_t publisherFontFaces_ = 0;
+  uint32_t publisherFaceSignature_ = 0;
+  uint32_t publisherLoadedFaces_ = 0;
+  bool writePublisherFontState();
   bool writeSectionFileHeader(const ReaderRenderSpec& spec);
   uint32_t onPageComplete(std::unique_ptr<Page> page);
   bool ensureBuildFileOpen();
@@ -101,6 +107,9 @@ class Section {
   std::unique_ptr<Page> loadPageDuringBuild(int page);
 
  public:
+  uint32_t layoutSignature() const {
+    return publisherFontFaces_ ? (baseLayoutSignature_ ^ publisherFaceSignature_) * 16777619U : baseLayoutSignature_;
+  }
   uint16_t pageCount = 0;
   int currentPage = 0;
 
@@ -146,12 +155,14 @@ class Section {
   // Resolve an anchor from the in-progress build first, then the on-disk anchor map
   // (covers finalized sections and partials from a previous session).
   std::optional<uint16_t> findAnchor(const std::string& anchor) const;
+  int getTocIndexForPage(int page) const;
 
   // True if this spine's unzipped HTML is already cached, so a build won't pay the (multi-second on a
   // giant spine) zip inflation. Lets the reader skip the indexing popup on a fast reopen/rebuild.
   bool hasHtmlCache() const;
 
   // Look up the page number for an anchor id from the section cache file.
+  bool openAnchorMap(FsFile& f, uint16_t& count) const;
   std::optional<uint16_t> getPageForAnchor(const std::string& anchor) const;
 
   // Look up an anchor among the pages built so far by the in-progress build, so an anchor jump
@@ -180,6 +191,13 @@ class Section {
 
   // Look up the synthetic paragraph index for the given rendered page.
   std::optional<uint16_t> getParagraphIndexForPage(uint16_t page) const;
+  struct ParagraphPosition {
+    uint16_t index;
+    uint16_t offset;
+    uint16_t span;
+  };
+  // Capture the contiguous paragraph run using one cache-file session.
+  std::optional<ParagraphPosition> getParagraphPositionForPage(uint16_t page) const;
 
   // Look up the running list-item index for the given rendered page.
   std::optional<uint16_t> getListItemIndexForPage(uint16_t page) const;
