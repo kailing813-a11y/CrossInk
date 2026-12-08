@@ -2,6 +2,7 @@
 
 ### Added
 
+- Review Anki cards on the reader: with anki-bridge running next to your sync server, Sync All Books (or Sync Folder) also downloads today's due Anki cards, text and images, and uploads your answers. Open Anki Review from Home, page through long cards, and answer Again, Hard, Good, or Easy; Bad card suspends a card for review in Anki. Your answers are applied in Anki at the next sync, unless the card was reviewed on another device first.
 - Suggest a Book from the Home menu or the Library menu (Menu button, or ⋮ on touch devices): shows a random unfinished book with its cover, author, series, genre, format, size, and progress, and asks "Open Book?". Choose Another to see a different book; books you keep passing on come up less often, books you keep returning to or spend real time in come up more often, books only briefly sampled and then left fade, and authors and genres you open or pass on gradually shift future picks.
 - Sync clippings both ways with CrossPoint Sync: clippings made on other devices (including KOReader) download as highlights, clippings deleted elsewhere are removed, and deleting a clipping on the reader deletes it on the server at the next sync.
 - Assign Select Chapter to shortcuts, Quick Actions, or touch gestures to open the chapter list directly in EPUB and XTC books.

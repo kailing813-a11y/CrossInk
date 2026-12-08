@@ -68,6 +68,8 @@ class StatsUploadActivity final : public Activity {
   uint32_t statsFailed = 0;
   uint32_t clippingsFailed = 0;
   StatsUploadClient::Result globalResult = StatsUploadClient::Result::Skipped;
+  StatsUploadClient::Result ankiResult = StatsUploadClient::Result::Skipped;
+  uint16_t ankiCards = 0;
   std::unique_ptr<FolderBookIterator> folderBooks;
   bool globalAttempted = false;
   bool singleBookTaken = false;
