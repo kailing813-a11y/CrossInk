@@ -24,13 +24,13 @@ A server without the bridge answers 404, which the sync shows as nothing to do.
 
 | Side | Back | Confirm | Left | Right |
 | --- | --- | --- | --- | --- |
-| Question | Exit | Show answer | Bad card | Show answer |
+| Question | Exit | Flip card | Bad card | Flip card |
 | Answer | Again | Hard | Good | Easy |
 
 On touch devices (X4 Pro, Sticky) the same actions are on-screen buttons under
-the card: **Exit · Bad card · Show** on the question, and **Again · Hard · Good ·
-Easy** on the answer, worst to best from left to right. Tapping the card also
-shows the answer; swipe up or down to page.
+the card: **Exit · Bad card · Flip card** on the question, and **Again · Hard ·
+Good · Easy** on the answer, worst to best from left to right. Tapping the card
+itself does nothing, so it cannot flip by accident; swipe up or down to page.
 
 The side buttons (and Up/Down) page through a card longer than one screen.
 **Again** brings the card back after 10 other answers. **Bad card** asks for

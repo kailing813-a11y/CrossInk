@@ -394,8 +394,8 @@ void AnkiReviewActivity::loop() {
           finish();
         } else if (index == QUESTION_BAD) {
           confirmBadCard();
-        } else {
-          // Show, or a tap anywhere on the card.
+        } else if (index == QUESTION_SHOW) {
+          // Only the button flips the card: a stray tap on the card does nothing.
           {
             RenderLock lock(*this);
             state = State::Answer;
